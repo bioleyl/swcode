@@ -35,6 +35,22 @@ const (
 
 var refPattern = regexp.MustCompile(`^e[1-9][0-9]*$`)
 
+// deepSelectorScript finds the first element a CSS selector names, in the document and in every open shadow root
+// under it: a document selector stops at the host, so a control inside a custom element would be out of reach.
+const deepSelectorScript = `(selector) => {
+  const roots = [document];
+  for (let index = 0; index < roots.length; index++) {
+    for (const el of roots[index].querySelectorAll('*')) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+    }
+  }
+  for (const root of roots) {
+    const found = root.querySelector(selector);
+    if (found) return found;
+  }
+  return null;
+}`
+
 // DesktopViewport is the window a browser session opens its page in.
 var DesktopViewport = Viewport{Height: desktopHeight, Width: desktopWidth}
 
@@ -481,14 +497,14 @@ func (s *Session) element(ctx context.Context, target string) (*rod.Element, Tar
 }
 
 // elementOf is the element a ref or a CSS selector names. A ref is a live element kept by the snapshot, so it can
-// be inside an open shadow root, which a document selector cannot reach.
+// be inside an open shadow root; a CSS selector is searched there too.
 func elementOf(ctx context.Context, page *rod.Page, target string) (*rod.Element, error) {
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
 		return nil, errors.New("Give an element ref from browser_snapshot (e1, e2…) or a CSS selector.")
 	}
 	if !refPattern.MatchString(trimmed) {
-		element, err := page.Context(ctx).Timeout(elementTimeout).Element(trimmed)
+		element, err := page.Context(ctx).Timeout(elementTimeout).ElementByJS(rod.Eval(deepSelectorScript, trimmed))
 		if err != nil {
 			return nil, fmt.Errorf("No element matches %q. Run browser_snapshot with query to find the control’s ref, or pass a CSS selector.", target)
 		}

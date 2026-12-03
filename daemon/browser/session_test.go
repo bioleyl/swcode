@@ -114,14 +114,32 @@ func exerciseShadowRoot(t *testing.T, session *Session) {
 	if value := eval(t, session, `document.getElementById('out').textContent`); value != "menu" {
 		t.Fatalf("menu click out %q", value)
 	}
-	if _, err := session.page.Eval(`() => { document.getElementById('out').textContent = '0'; return 1 }`); err != nil {
+	resetOut(t, session)
+	if _, err := session.Click(ctx, "#menu"); err != nil {
 		t.Fatal(err)
 	}
+	if value := eval(t, session, `document.getElementById('out').textContent`); value != "menu" {
+		t.Fatalf("menu selector click out %q", value)
+	}
+	resetOut(t, session)
 	if _, err := session.Type(ctx, search.Items[0].Ref, "hello"); err != nil {
 		t.Fatal(err)
 	}
 	if value := eval(t, session, `document.querySelector('shadow-menu').shadowRoot.getElementById('search').value`); value != "hello" {
 		t.Fatalf("shadow search value %q", value)
+	}
+	if _, err := session.Type(ctx, "#search", "hello again"); err != nil {
+		t.Fatal(err)
+	}
+	if value := eval(t, session, `document.querySelector('shadow-menu').shadowRoot.getElementById('search').value`); value != "hello again" {
+		t.Fatalf("shadow search selector value %q", value)
+	}
+}
+
+func resetOut(t *testing.T, session *Session) {
+	t.Helper()
+	if _, err := session.page.Eval(`() => { document.getElementById('out').textContent = '0'; return 1 }`); err != nil {
+		t.Fatal(err)
 	}
 }
 
