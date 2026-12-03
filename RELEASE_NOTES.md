@@ -7,3 +7,7 @@ The agent's browser now reaches controls inside a page's shadow DOM. A CSS selec
 A wait on a command now says its terminal closed when it did, even when the shell had already printed the command's end.
 
 The skill offer no longer sits over a dialog's buttons: it leaves by itself after 20 seconds, and the Skills tab installs the skill too.
+
+The pin on a message now sits inside its corner, no longer hanging past the message's edge.
+
+The red alert over every page no longer appears when only an llm-server is unreachable: the side panel already names the server that does not answer. Other daemon problems still show it.
