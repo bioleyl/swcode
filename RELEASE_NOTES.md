@@ -1,9 +1,9 @@
-# swcode 0.17.1
+# swcode 0.17.2
 
-Released 2026-11-27.
+Released 2026-12-03.
 
-Pairing now tells you when it cannot work. Where swcode listens on its computer alone, Settings → Computers says so, with a button to the network settings, instead of showing a QR code and a number field that lead nowhere. A phone or another computer asks the address for an answer before it shows a number, and says what to check when nothing answers.
+The agent's browser now reaches controls inside a page's shadow DOM. A CSS selector given to `browser_click` or `browser_type` is looked up in the page and in every open shadow root under it, so it can open a FAQ built with `<details>` inside a custom element instead of refusing the call.
 
-The QR code no longer stays on localhost when swcode started before the network was up, as it does at logon: it shows the computer's address on the network once there is one.
+A wait on a command now says its terminal closed when it did, even when the shell had already printed the command's end.
 
-The rest finishes the review begun in 0.17.0. Stop reaches a command on an SSH host even after ssh's warnings. The daemon's data files are written whole or not at all, so a full disk no longer empties one. A message is put back in the composer when its session is refused. An install from the `.deb` says to install the new package instead of failing its update.
+The skill offer no longer sits over a dialog's buttons: it leaves by itself after 20 seconds, and the Skills tab installs the skill too.
