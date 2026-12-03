@@ -12,7 +12,7 @@ import {
 
 import { ScBrand } from '../atoms/sc-brand';
 import { ScElement } from '../base/sc-element';
-import { daemonLine } from '../lib/daemon-lines';
+import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';
 import { removalConsequence, sessionInProject, sessionsInProject } from '../lib/project-groups';
 import { COMPUTERS_TOPIC, SETTINGS_TOPICS } from '../lib/settings-topics';
@@ -339,12 +339,14 @@ export class ScAppShell extends ScElement {
   }
 
   /**
-   * The daemon's state: a problem over every page, where a phone sees it. A page or app with no computer yet and no
-   * swcode that knows it shows how to pair in place of the frame, which has nothing to show.
+   * The daemon's state: a problem over every page, except an llm-server that does not answer, which the side panel
+   * already names. A page or app with no computer yet and no swcode that knows it shows how to pair in place of the
+   * frame, which has nothing to show.
    */
   private renderDaemon(state: DaemonState): void {
     const line = daemonLine(state);
-    this._refs.alert.hidden = line.tone !== 'problem';
+    const problem = line.tone === 'problem' && !llmUnreachable(state);
+    this._refs.alert.hidden = !problem;
     this._refs.alert.heading.set(line.text);
     this._refs.alert.description.set(line.detail);
     const connecting = storedComputers().computers.length === 0 && UNPAIRED_STATES.has(state.kind);

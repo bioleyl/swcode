@@ -11,7 +11,7 @@ import {
   skillText,
   stepIn,
 } from '../src/lib/commands';
-import { daemonLine } from '../src/lib/daemon-lines';
+import { daemonLine, llmUnreachable } from '../src/lib/daemon-lines';
 import { childPath } from '../src/lib/folders';
 import { keepingEnd } from '../src/lib/follow-end';
 import { ago, contextText, folderName, lastLines, percent, speedLine, tokens } from '../src/lib/format';
@@ -342,6 +342,12 @@ describe('daemonLine', () => {
     );
     expect(daemonLine({ kind: 'locked' }).tone).toBe('problem');
     expect(daemonLine({ kind: 'locked' }).text).toBe('This device is not paired');
+  });
+
+  it('tells when an llm-server alone is the problem, so the page shows no alert for it', () => {
+    expect(llmUnreachable({ kind: 'ready', status: statusOf(source('gmktec', true)) })).toBe(false);
+    expect(llmUnreachable({ kind: 'ready', status: statusOf(source('gmktec', false)) })).toBe(true);
+    expect(llmUnreachable({ kind: 'offline' })).toBe(false);
   });
 });
 

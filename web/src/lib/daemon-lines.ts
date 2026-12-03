@@ -59,3 +59,7 @@ const lineFor = <Kind extends keyof DaemonStateMap>(kind: Kind, state: DaemonSta
 
 /** Whether the daemon and llm-server answer: the side panel's, and the alert over every page on a problem. */
 export const daemonLine = (state: DaemonState): StatusLine => lineFor(state.kind, state);
+
+/** Whether an llm-server does not answer: the side panel names it, so the page needs no alert for it. */
+export const llmUnreachable = (state: DaemonState): boolean =>
+  state.kind === 'ready' && state.status.llama.sources.some((source) => !source.reachable);
