@@ -41,9 +41,9 @@ describe('on a phone', () => {
   it('keeps the number it shows while its status is asked again', async () => {
     const rig = await start({ replies: [] });
     const page = await rig.browser.newPage({ viewport: PHONE });
-    // No computer knows this page: its status reads as a refusal, as the app's first launch does.
+    // No computer knows this page: its status reads as a refusal, and it holds no token, as the app's first launch does.
     await page.route('**/api/status', (route) => route.fulfill({ body: 'No daemon here.', status: 503 }));
-    await page.goto(rig.link);
+    await page.goto(`${new URL(rig.link).origin}/`);
     await page.locator('#connect-name input').fill('home');
     await page.locator('#connect-address input').fill(new URL(rig.link).origin);
     await page.locator('sc-connect .connect-submit').click();
@@ -59,7 +59,7 @@ describe('on a phone', () => {
     const rig = await start({ replies: [] });
     const page = await rig.browser.newPage({ viewport: PHONE });
     await page.route('**/api/status', (route) => route.fulfill({ body: 'No daemon here.', status: 503 }));
-    await page.goto(rig.link);
+    await page.goto(`${new URL(rig.link).origin}/`);
     await page.locator('#connect-name input').fill('home');
     // Nothing listens there: a swcode on its computer alone, a wrong address, a computer that is off.
     await page.locator('#connect-address input').fill('http://127.0.0.1:9');
@@ -74,7 +74,7 @@ describe('on a phone', () => {
     const rig = await start({ replies: [] });
     const page = await rig.browser.newPage({ viewport: PHONE });
     await page.route('**/api/status', (route) => route.fulfill({ body: 'No daemon here.', status: 503 }));
-    await page.goto(rig.link);
+    await page.goto(`${new URL(rig.link).origin}/`);
     await page.locator('#connect-name input').fill('home');
     await page.locator('#connect-address input').fill(new URL(rig.link).origin);
     await page.locator('sc-connect .connect-submit').click();

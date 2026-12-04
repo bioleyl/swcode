@@ -20,6 +20,7 @@ import { ScConnect } from '../organisms/sc-connect';
 import { NAV_ID, projectNavId, ScNav, sessionNavId } from '../organisms/sc-nav';
 import { ScProjectDialog } from '../organisms/sc-project-dialog';
 import { ROUTES } from '../routes';
+import { homeToken } from '../services/access';
 import { storedComputers } from '../services/computer-store';
 import { daemon } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
@@ -349,10 +350,22 @@ export class ScAppShell extends ScElement {
     this._refs.alert.hidden = !problem;
     this._refs.alert.heading.set(line.text);
     this._refs.alert.description.set(line.detail);
-    const connecting = storedComputers().computers.length === 0 && UNPAIRED_STATES.has(state.kind);
+    const connecting = storedComputers().computers.length === 0 && this.pairsInPlace(state);
     this._refs.frame.hidden = connecting;
     this._refs.connect.hidden = !connecting;
     this._refs.connect.active.set(connecting);
+  }
+
+  /**
+   * Whether this page's daemon state calls for pairing: one that never answered, or one that does not know the
+   * device, on a page that holds no token of it. A page paired with its daemon keeps that token, so a daemon that
+   * stopped answering is a lost connection, not a device to pair; `locked` is paired with again even with one.
+   */
+  private pairsInPlace(state: DaemonState): boolean {
+    if (!UNPAIRED_STATES.has(state.kind)) {
+      return false;
+    }
+    return state.kind === 'locked' || homeToken() === undefined;
   }
 
   /** Removes a project once the person confirms; leaves its page, and its session when one of them is open. */

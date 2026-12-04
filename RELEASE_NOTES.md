@@ -11,3 +11,5 @@ The skill offer no longer sits over a dialog's buttons: it leaves by itself afte
 The pin on a message now sits inside its corner, no longer hanging past the message's edge.
 
 The red alert over every page no longer appears when only an llm-server is unreachable: the side panel already names the server that does not answer. Other daemon problems still show it.
+
+A lost connection no longer puts the pairing page in place of the app: a device already paired with swcode keeps its page, and the alert over it says the daemon does not answer.
