@@ -46,10 +46,35 @@ type workflowInput struct {
 
 // draftOf builds the workflow the tool proposed, its nodes laid out one under the other.
 func draftOf(input workflowInput) (protocol.WorkflowDraft, string) {
-	steps := make([]protocol.WorkflowStep, len(input.Steps))
-	for index, step := range input.Steps {
+	steps, problem := draftSteps(input.Steps)
+	if problem != "" {
+		return protocol.WorkflowDraft{}, problem
+	}
+	edges := draftEdges(input.Edges)
+	start := protocol.WorkflowStep{
+		ID: workflowStartID, Kind: protocol.WorkflowStepKindStart, Name: "Start", Position: protocol.WorkflowPoint{X: 0},
+	}
+	finish := protocol.WorkflowStep{
+		ID: workflowEndID, Kind: protocol.WorkflowStepKindEnd, Name: "End",
+		Position: protocol.WorkflowPoint{X: 0, Y: float64((len(steps) + 1) * workflowStepsGap)},
+	}
+	edges = connectDraft(steps, edges)
+	steps = append([]protocol.WorkflowStep{start}, append(steps, finish)...)
+	draft := protocol.WorkflowDraft{
+		Description: input.Description, Draft: true, Edges: edges, Name: input.Name, Steps: steps,
+	}
+	if problem := workflows.GraphProblem(steps, edges); problem != "" {
+		return protocol.WorkflowDraft{}, problem
+	}
+	return draft, ""
+}
+
+// draftSteps are a proposal's steps as the workflow keeps them, or why their ids cannot be.
+func draftSteps(inputs []workflowStepInput) ([]protocol.WorkflowStep, string) {
+	steps := make([]protocol.WorkflowStep, len(inputs))
+	for index, step := range inputs {
 		if step.ID == workflowStartID || step.ID == workflowEndID {
-			return protocol.WorkflowDraft{}, "Choose another step id: start and end are the workflow’s."
+			return nil, "Choose another step id: start and end are the workflow’s."
 		}
 		id := step.ID
 		if id == "" {
@@ -65,17 +90,20 @@ func draftOf(input workflowInput) (protocol.WorkflowDraft, string) {
 			Position: protocol.WorkflowPoint{X: 0, Y: float64((index + 1) * workflowStepsGap)},
 		}
 	}
-	edges := make([]protocol.WorkflowEdge, len(input.Edges))
-	for index, edge := range input.Edges {
+	return steps, ""
+}
+
+// draftEdges are a proposal's edges as the workflow keeps them, named by their place.
+func draftEdges(inputs []workflowEdgeInput) []protocol.WorkflowEdge {
+	edges := make([]protocol.WorkflowEdge, len(inputs))
+	for index, edge := range inputs {
 		edges[index] = protocol.WorkflowEdge{From: edge.From, ID: fmt.Sprintf(workflowEdgeIDFmt, index+1), Port: edge.Port, To: edge.To}
 	}
-	start := protocol.WorkflowStep{
-		ID: workflowStartID, Kind: protocol.WorkflowStepKindStart, Name: "Start", Position: protocol.WorkflowPoint{X: 0},
-	}
-	finish := protocol.WorkflowStep{
-		ID: workflowEndID, Kind: protocol.WorkflowStepKindEnd, Name: "End",
-		Position: protocol.WorkflowPoint{X: 0, Y: float64((len(steps) + 1) * workflowStepsGap)},
-	}
+	return edges
+}
+
+// connectDraft joins the steps no edge reaches to the Start, and those that go nowhere to the End.
+func connectDraft(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) []protocol.WorkflowEdge {
 	incoming := map[string]int{}
 	outgoing := map[string]int{}
 	for _, edge := range edges {
@@ -94,14 +122,7 @@ func draftOf(input workflowInput) (protocol.WorkflowDraft, string) {
 			edges = append(edges, protocol.WorkflowEdge{From: step.ID, ID: fmt.Sprintf("end-%d", index+1), To: workflowEndID})
 		}
 	}
-	steps = append([]protocol.WorkflowStep{start}, append(steps, finish)...)
-	draft := protocol.WorkflowDraft{
-		Description: input.Description, Draft: true, Edges: edges, Name: input.Name, Steps: steps,
-	}
-	if problem := workflows.GraphProblem(steps, edges); problem != "" {
-		return protocol.WorkflowDraft{}, problem
-	}
-	return draft, ""
+	return edges
 }
 
 var workflowTool = Define(Spec[workflowInput]{
