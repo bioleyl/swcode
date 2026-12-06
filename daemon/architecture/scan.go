@@ -15,13 +15,11 @@ const maxFiles = 2000
 // maxFileBytes is how big a source file may be to be read.
 const maxFileBytes = 512_000
 
-// extensions are the source files a language of the catalogue may name, in the order the scan tries them to find
-// what an import names: the Go and script ones first, since their files reach each other by path.
+// extensions are the source files the scan reads, in the order it tries them to find what an import names: the Go
+// and script ones first, since their files reach each other by path.
 var extensions = []string{
 	".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
-	".py", ".rs", ".java", ".kt", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".cs", ".rb", ".php",
-	".sh", ".lua", ".zig", ".swift", ".dart", ".ex", ".exs", ".erl", ".hrl", ".hs", ".ml", ".clj", ".scala",
-	".d", ".nim", ".jl", ".pl", ".pm", ".r", ".sql", ".vue", ".svelte", ".astro",
+	".py", ".rs", ".java", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".cs", ".rb", ".php",
 }
 
 // Scan reads the source files under folder and builds the facts the analyses read: the graph of what reaches into
@@ -82,7 +80,7 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 	tasks := taskFolders(listed, paths, folder)
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
-		if !sourceLanguage(languageOf(name)) {
+		if !sourceLanguage(name) {
 			continue
 		}
 		if taskFiles(name, tasks) {

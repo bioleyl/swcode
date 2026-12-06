@@ -1,30 +1,44 @@
 package architecture
 
 import (
+	"path"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
+	clang "github.com/odvcencio/gotreesitter/grammars/c"
+	"github.com/odvcencio/gotreesitter/grammars/c_sharp"
+	cpplang "github.com/odvcencio/gotreesitter/grammars/cpp"
+	golang "github.com/odvcencio/gotreesitter/grammars/go"
+	"github.com/odvcencio/gotreesitter/grammars/java"
+	"github.com/odvcencio/gotreesitter/grammars/javascript"
+	"github.com/odvcencio/gotreesitter/grammars/php"
+	"github.com/odvcencio/gotreesitter/grammars/python"
+	"github.com/odvcencio/gotreesitter/grammars/ruby"
+	"github.com/odvcencio/gotreesitter/grammars/rust"
+	"github.com/odvcencio/gotreesitter/grammars/tsx"
+	"github.com/odvcencio/gotreesitter/grammars/typescript"
 )
 
-// notSource are the grammars the scan does not read as the project's own code: a page's markup and styles, a
-// document, a schema, a template, or a configuration that happens to name functions. Every other grammar the
-// catalogue knows is read, so a project in a language the scan was never written for still gets its structure.
-var notSource = map[string]bool{
-	"angular": true, "astro": true, "blade": true, "caddy": true, "comment": true, "css": true, "csv": true,
-	"dhall": true, "diff": true, "djot": true, "dockerfile": true, "dot": true, "doxygen": true, "dtd": true,
-	"editorconfig": true, "eex": true, "embedded_template": true, "foam": true, "git_config": true, "git_rebase": true,
-	"gitattributes": true, "gitcommit": true, "gitignore": true, "gomod": true, "graphql": true, "hcl": true,
-	"heex": true, "html": true, "http": true, "hurl": true, "ini": true, "jinja2": true, "json": true, "json5": true,
-	"jsonnet": true, "jsdoc": true, "kconfig": true, "kdl": true, "liquid": true, "markdown": true,
-	"markdown_inline": true, "mermaid": true, "norg": true, "org": true, "pkl": true, "properties": true, "proto": true,
-	"pug": true, "regex": true, "requirements": true, "ron": true, "rst": true, "scss": true, "less": true,
-	"sql": true, "svelte": true, "textproto": true, "templ": true, "thrift": true, "tmux": true, "todotxt": true,
-	"toml": true, "turtle": true, "twig": true, "typst": true, "vimdoc": true, "vue": true, "xml": true, "yaml": true,
-	"yuck": true,
+// grammar is one of the languages the scan reads, and the grammar that reads it.
+type grammar struct {
+	name     string
+	language func() *gotreesitter.Language
+}
+
+// grammarsByExtension are the languages the scan reads, by the extensions their files have. Each grammar is its own
+// package, so a binary links these twelve and not the catalogue's two hundred.
+var grammarsByExtension = map[string]grammar{
+	".go": {"go", golang.Language},
+	".js": {"javascript", javascript.Language}, ".jsx": {"javascript", javascript.Language},
+	".mjs": {"javascript", javascript.Language}, ".cjs": {"javascript", javascript.Language},
+	".ts": {"typescript", typescript.Language}, ".tsx": {"tsx", tsx.Language},
+	".py": {"python", python.Language}, ".rs": {"rust", rust.Language}, ".java": {"java", java.Language},
+	".c": {"c", clang.Language}, ".h": {"c", clang.Language},
+	".cc": {"cpp", cpplang.Language}, ".cpp": {"cpp", cpplang.Language}, ".cxx": {"cpp", cpplang.Language},
+	".hpp": {"cpp", cpplang.Language}, ".hh": {"cpp", cpplang.Language}, ".hxx": {"cpp", cpplang.Language},
+	".cs": {"c_sharp", c_sharp.Language}, ".rb": {"ruby", ruby.Language}, ".php": {"php", php.Language},
 }
 
 // languageLabels are the names the report gives the grammars a project is likely written in; any other is reported
@@ -34,46 +48,22 @@ var languageLabels = map[string]string{
 	"python": "Python", "ruby": "Ruby", "rust": "Rust", "tsx": "TypeScript", "typescript": "TypeScript",
 }
 
-// sourceLanguages remembers whether a grammar is the project's own code, so the catalogue is read once per grammar.
-var sourceLanguages sync.Map
-
-// languageOf is the grammar a file is read by, or nil when the catalogue has none for it.
-func languageOf(name string) *grammars.LangEntry { return grammars.DetectLanguage(name) }
-
-// sourceLanguage tells whether a grammar's files are the project's own code: it names functions, so the size,
-// complexity and shape analyses say something of it. A document or a data format names none, and the grammars in
-// notSource only appear to.
-func sourceLanguage(entry *grammars.LangEntry) bool {
-	if entry == nil {
-		return false
-	}
-	if known, ok := sourceLanguages.Load(entry.Name); ok {
-		return known.(bool)
-	}
-	source := !notSource[entry.Name] && namesFunctions(entry.Language())
-	sourceLanguages.Store(entry.Name, source)
-	return source
+// grammarOf is the grammar a file is read by, or false when the scan has none for it.
+func grammarOf(name string) (grammar, bool) {
+	entry, known := grammarsByExtension[strings.ToLower(path.Ext(name))]
+	return entry, known
 }
 
-// namesFunctions tells whether a grammar declares any node that is a function or a method.
-func namesFunctions(lang *gotreesitter.Language) bool {
-	if lang == nil {
-		return false
-	}
-	for _, name := range lang.SymbolNames {
-		if functionNodeType(name, "") {
-			return true
-		}
-	}
-	return false
+// sourceLanguage tells whether a file is one the scan reads as the project's own code.
+func sourceLanguage(name string) bool {
+	_, known := grammarOf(name)
+	return known
 }
 
-// readLanguage is the grammar name a file is counted under, empty when the catalogue has none for it.
+// readLanguage is the grammar name a file is counted under, empty when the scan has none for it.
 func readLanguage(name string) string {
-	if entry := languageOf(name); entry != nil {
-		return entry.Name
-	}
-	return ""
+	entry, _ := grammarOf(name)
+	return entry.name
 }
 
 // languageLabel is what the report calls a grammar.
@@ -90,15 +80,15 @@ func languageLabel(name string) string {
 // parseSource reads a file with its grammar: the tree, the language to read it by, and whether the catalogue could
 // parse it at all. A file with a syntax error still gives a tree, which is what a scan of a project under work needs.
 func parseSource(name, text string) (*gotreesitter.Tree, *gotreesitter.Language, bool) {
-	entry := languageOf(name)
-	if !sourceLanguage(entry) {
+	entry, known := grammarOf(name)
+	if !known {
 		return nil, nil, false
 	}
-	lang := entry.Language()
+	lang := entry.language()
 	if lang == nil {
 		return nil, nil, false
 	}
-	tree, err := entry.Parse([]byte(text))
+	tree, err := gotreesitter.NewParser(lang).Parse([]byte(text))
 	if err != nil || tree == nil || tree.RootNode() == nil {
 		if tree != nil {
 			tree.Release()
