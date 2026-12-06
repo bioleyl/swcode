@@ -13,6 +13,7 @@ require (
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-ole/go-ole v1.3.0
 	github.com/go-rod/rod v0.116.2
+	github.com/odvcencio/gotreesitter v0.59.0
 	github.com/wailsapp/wails/webview2 v1.0.28
 	golang.org/x/net v0.53.0
 	golang.org/x/sys v0.44.0

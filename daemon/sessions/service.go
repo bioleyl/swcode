@@ -233,6 +233,8 @@ type live struct {
 	watching bool
 	// model is held by the agent's requests and by the peeks: one at a time on the agent's slot.
 	model chan struct{}
+	// stopScan cancels the structure a turn's end reads, so a folder the session goes with is not written to after.
+	stopScan context.CancelFunc
 }
 
 // pendingReport is a subagent's report waiting for the main agent; one that wakes it starts a turn when the session
@@ -582,6 +584,9 @@ func (s *Service) RemoveRun(runID string) string {
 // while it waits: the rest, which may take seconds, runs beside it.
 func (s *Service) forget(session *live) {
 	sessionID := session.meta.ID
+	if session.stopScan != nil {
+		session.stopScan()
+	}
 	delete(s.sessions, sessionID)
 	s.deps.Store.Remove(sessionID)
 	host := s.hostOf(session)

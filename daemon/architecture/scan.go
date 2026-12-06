@@ -16,13 +16,13 @@ const maxFiles = 2000
 // maxFileBytes is how big a source file may be to be read.
 const maxFileBytes = 512_000
 
-// extensions are the source files the scan reads, in the order it tries them to find what an import names.
-var extensions = []string{".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
-
-// languages is what each of those extensions is called, for the report.
-var languages = map[string]string{
-	".go": "Go", ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
-	".ts": "TypeScript", ".tsx": "TypeScript",
+// extensions are the source files a language of the catalogue may name, in the order the scan tries them to find
+// what an import names: the Go and script ones first, since their files reach each other by path.
+var extensions = []string{
+	".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
+	".py", ".rs", ".java", ".kt", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".cs", ".rb", ".php",
+	".sh", ".lua", ".zig", ".swift", ".dart", ".ex", ".exs", ".erl", ".hrl", ".hs", ".ml", ".clj", ".scala",
+	".d", ".nim", ".jl", ".pl", ".pm", ".r", ".sql", ".vue", ".svelte", ".astro",
 }
 
 // Scan reads the source files under folder and builds the facts the analyses read: the graph of what reaches into
@@ -50,7 +50,7 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 		folder.UI = state.ui[folder.Path]
 		folder.Facade = state.facade[folder.Path]
 	}
-	state.facts.Complex = mostComplex(state.functions)
+	state.facts.Functions = functionsToKeep(state.functions)
 	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
 	if folder == workspace {
 		state.facts.Together = together(ctx, host, workspace, state.facts.Folders)
@@ -83,7 +83,7 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 	tasks := taskFolders(listed, paths, folder)
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
-		if _, known := languages[strings.ToLower(path.Ext(name))]; !known {
+		if !sourceLanguage(languageOf(name)) {
 			continue
 		}
 		if taskFiles(name, tasks) {
@@ -180,7 +180,7 @@ func newScanState(read sourceRead, prefix string) *scanState {
 func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 	own := dirOf(name)
 	s.holds[own] = true
-	s.facts.Read[languages[strings.ToLower(path.Ext(name))]]++
+	s.facts.Read[languageLabel(readLanguage(name))]++
 	text, err := host.ReadFile(ctx, s.scanned[name])
 	if err != nil || len(text) > maxFileBytes {
 		s.files[own]++
@@ -347,10 +347,14 @@ func (s *scanState) markSupportUses(own string, imports []string) {
 
 func (s *scanState) addFunctions(own string, declared []functionRead) {
 	for _, function := range declared {
-		if function.Points < complexPoints {
+		if function.Points < complexPoints && function.Lines <= longFunctionLines &&
+			function.Params <= manyParameters && function.Depth <= deepNesting {
 			continue
 		}
-		s.functions = append(s.functions, Function{Folder: own, Name: function.Name, Line: function.Line, Points: function.Points})
+		s.functions = append(s.functions, Function{
+			Folder: own, Name: function.Name, Line: function.Line, Points: function.Points,
+			Params: function.Params, Lines: function.Lines, Depth: function.Depth,
+		})
 	}
 }
 
@@ -393,16 +397,32 @@ func (s *scanState) removeTestSupport() map[string]bool {
 }
 
 // readFile is what a source file holds: what it imports, whether it is a way into the project, and what each of its
-// functions decides. A Go file is read by the parser; a script by the patterns the analysis keeps.
+// functions is. The grammar of the file's language reads every language the catalogue knows; the Go parser and the
+// script patterns read what a grammar could not, so a file is never left out of the structure.
 func readFile(name, text string) (imports []string, entry bool, functions []functionRead) {
+	if imports, entry, functions, ok := readTree(name, text); ok {
+		return imports, entry, functions
+	}
 	if strings.HasSuffix(name, ".go") {
 		return readGo(name, text)
 	}
-	return scriptImports(text), false, readScript(text)
+	if scriptFile(name) {
+		return scriptImports(text), false, readScript(text)
+	}
+	return nil, false, nil
 }
 
-// mostComplex is the functions that decide the most, the most decisions first.
-func mostComplex(functions []Function) []Function {
+// scriptFile tells whether a file is JavaScript or TypeScript, which the script patterns read.
+func scriptFile(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx":
+		return true
+	}
+	return false
+}
+
+// functionsToKeep is the functions the report reads, the most decisions first.
+func functionsToKeep(functions []Function) []Function {
 	slices.SortStableFunc(functions, func(a, b Function) int {
 		if more := b.Points - a.Points; more != 0 {
 			return more
@@ -412,8 +432,8 @@ func mostComplex(functions []Function) []Function {
 		}
 		return a.Line - b.Line
 	})
-	if len(functions) > listedFunctions {
-		return functions[:listedFunctions]
+	if len(functions) > keptFunctions {
+		return functions[:keptFunctions]
 	}
 	return functions
 }
@@ -477,7 +497,12 @@ func modulePrefix(ctx context.Context, host hosts.Host, workspace string) string
 // and a test's reach into a helper would otherwise look like a circle of the project's own.
 func isTest(name string) bool {
 	base := strings.ToLower(path.Base(name))
-	return strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
+	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
+		return true
+	}
+	// A Java or Kotlin tree keeps its tests in a folder of their own, which no file name says.
+	slashed := "/" + name + "/"
+	return strings.Contains(slashed, "/src/test/") || strings.Contains(slashed, "/src/androidTest/")
 }
 
 // testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
@@ -651,7 +676,9 @@ func resolve(own, spec, prefix string, scanned map[string]string) string {
 		// A Go import names a package, which is a folder of its own: nothing of a file is looked for in it.
 		return folderOf(strings.TrimPrefix(spec, prefix+"/"))
 	default:
-		return ""
+		// A module path of another language names folders from a source root, so its tail names the folder bit by
+		// bit: the first part of it the run read is the folder the import reaches.
+		return moduleFolder(spec, scanned)
 	}
 }
 
@@ -691,6 +718,51 @@ func withoutScriptExtension(target string) string {
 	return target
 }
 
+// moduleRoots are the folders a project keeps its source in, which a module path may start from without naming them.
+var moduleRoots = []string{"", "src/", "src/main/java/", "src/main/kotlin/", "lib/"}
+
+// moduleFolder is the folder a module path names: its tail, as far as the scan read it, under one of the roots a
+// project keeps its source in.
+func moduleFolder(spec string, scanned map[string]string) string {
+	trimmed := strings.Trim(spec, "/")
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return ""
+	}
+	for candidate := trimmed; candidate != "." && candidate != "/" && candidate != ""; candidate = path.Dir(candidate) {
+		for _, root := range moduleRoots {
+			full := joinIn("", root+candidate)
+			if folderRead(full, scanned) {
+				return full
+			}
+			if file := folderFile(full, scanned); file != "" {
+				return dirOf(file)
+			}
+		}
+	}
+	return ""
+}
+
+// folderRead tells whether the scan read a file below a folder.
+func folderRead(folder string, scanned map[string]string) bool {
+	prefix := folder + "/"
+	for name := range scanned {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// folderFile is the file a module path names of its own, such as a Python module or a Java class.
+func folderFile(target string, scanned map[string]string) string {
+	for _, candidate := range candidates(target) {
+		if _, ok := scanned[candidate]; ok {
+			return candidate
+		}
+	}
+	return ""
+}
+
 // folderOf is the folder a path in the project's root names, empty when it leaves the project.
 func folderOf(spec string) string {
 	folder := joinIn("", spec)
@@ -715,13 +787,14 @@ func projectFolder(own, spec string, scanned map[string]string) string {
 	return dirOf(target)
 }
 
-// candidates are the files an import may name: the path itself with each extension, and an index of its own.
+// candidates are the files an import may name: the path itself with each extension, an index of its own, and the
+// names a package has in Go-like, Python and Rust trees.
 func candidates(target string) []string {
-	found := make([]string, 0, len(extensions)*2)
+	found := make([]string, 0, len(extensions)*2+2)
 	for _, extension := range extensions {
 		found = append(found, target+extension, target+"/index"+extension)
 	}
-	return found
+	return append(found, target+"/__init__.py", target+"/mod.rs")
 }
 
 // joinIn is a path written in a folder, cleaned; the project's root is the empty folder.

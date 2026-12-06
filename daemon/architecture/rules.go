@@ -19,6 +19,9 @@ const (
 	SizeRule        = "size"
 	UntestedRule    = "untested"
 	ComplexityRule  = "complexity"
+	LongRule        = "long"
+	ParameterRule   = "parameters"
+	NestRule        = "nesting"
 	CouplingRule    = "coupling"
 )
 
@@ -45,6 +48,9 @@ var rules = []Rule{
 	{SizeRule, "Big folders", "A folder that holds a lot of source: a part that is really several."},
 	{UntestedRule, "Untested folders", "A folder that holds source files and no test of its own."},
 	{ComplexityRule, "Complex functions", "A function that makes many decisions: hard to read, and hard to change."},
+	{LongRule, "Long functions", "A function that runs past a screenful: hard to hold in mind, and hard to test."},
+	{ParameterRule, "Many parameters", "A function that asks for a lot of values at once: its callers must know too much of it."},
+	{NestRule, "Deep nesting", "A function nested inside its own branches: hard to follow, and easy to break."},
 	{CouplingRule, "Folders that change together", "Two folders that change in the same commit again and again: they are one part, or they belong together."},
 }
 

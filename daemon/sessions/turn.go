@@ -173,15 +173,21 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 	}
 	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace}
 	now := s.deps.Now()
+	ctx, stop := context.WithCancel(context.Background())
 	s.mu.Lock()
 	warned, changed := warnedOf(session.events)
+	session.stopScan = stop
 	s.mu.Unlock()
 	s.turns.Add(1)
 	go func() {
 		defer s.turns.Done()
-		kept, err := store.Read(context.Background(), now)
+		defer stop()
+		kept, err := store.Read(ctx, now)
 		if err != nil {
-			s.deps.LogError(err)
+			// A scan stopped because its session went says nothing: its folder is gone, and no one is told.
+			if ctx.Err() == nil {
+				s.deps.LogError(err)
+			}
 			return
 		}
 		findings := []protocol.ArchitectureFinding{}

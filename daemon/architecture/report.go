@@ -28,11 +28,19 @@ const (
 	untestedFiles = 3
 	// complexPoints is how many decisions a function makes before the report calls it complex.
 	complexPoints = 15
+	// longFunctionLines is how many lines a function holds before the report calls it long.
+	longFunctionLines = 40
+	// manyParameters is how many parameters a function takes before the report says so.
+	manyParameters = 4
+	// deepNesting is how many blocks of control flow a function may hold another inside before the report says so.
+	deepNesting = 3
 	// togetherTimes is how often two folders must change in the same commit before the report says so.
 	togetherTimes = 5
 	// listedProblems is how many problems the report keeps: past it the first are listed and the rest counted.
 	listedProblems = 60
-	// listedFunctions is how many complex functions one scan keeps, and listedTogether how many pairs of folders.
+	// keptFunctions is how many functions one scan keeps, listedFunctions how many of them one analysis lists, and
+	// listedTogether how many pairs of folders.
+	keptFunctions   = 500
 	listedFunctions = 10
 	listedTogether  = 20
 	// maxCommits is how many commits the coupling analysis reads.
@@ -49,8 +57,9 @@ type Facts struct {
 	Skipped int            `json:"skipped"`
 	// Stopped tells whether more files were there than the scan reads.
 	Stopped bool `json:"stopped"`
-	// Complex are the project's functions that make many decisions, the most decisions first.
-	Complex []Function `json:"complex,omitempty"`
+	// Functions are the project's functions worth a look: the ones that decide, run long, take many parameters or
+	// nest deep, the most decisions first.
+	Functions []Function `json:"functions,omitempty"`
 	// FileCircles are the groups of files that use each other.
 	FileCircles [][]string `json:"fileCircles,omitempty"`
 	// Together are the pairs of folders that change in the same commit, the most often first.
@@ -85,6 +94,9 @@ type Function struct {
 	Name   string `json:"name"`
 	Line   int    `json:"line"`
 	Points int    `json:"points"`
+	Params int    `json:"params,omitempty"`
+	Lines  int    `json:"lines,omitempty"`
+	Depth  int    `json:"depth,omitempty"`
 }
 
 // Pair is two folders that changed in the same commit, and how many commits they did.
@@ -120,6 +132,9 @@ var analyses = map[string]analysis{
 	SizeRule:        sizeProblems,
 	UntestedRule:    untestedProblems,
 	ComplexityRule:  complexProblems,
+	LongRule:        longProblems,
+	ParameterRule:   parameterProblems,
+	NestRule:        nestProblems,
 	CouplingRule:    couplingProblems,
 }
 
@@ -150,6 +165,14 @@ func (f Facts) allProblems(choices Choices) []Problem {
 // scans and a decision on it survives the code changing around it.
 func problem(rule, key, said, suggest string) Problem {
 	return Problem{ID: rule + ":" + key, Rule: rule, Said: said, Suggest: suggest}
+}
+
+// firstProblems are the first problems of one analysis: an analysis that finds many may not fill the whole report.
+func firstProblems(found []Problem, limit int) []Problem {
+	if len(found) > limit {
+		return found[:limit]
+	}
+	return found
 }
 
 // names is the folders of a group, as one list.

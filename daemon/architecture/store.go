@@ -110,9 +110,16 @@ func (s Store) Load(ctx context.Context) (Kept, bool) {
 // the problems that are still there and the analyses the project reads. It is what a turn's end does with the
 // project its turn changed.
 func (s Store) Read(ctx context.Context, now time.Time) (Kept, error) {
+	if err := ctx.Err(); err != nil {
+		return Kept{}, err
+	}
 	stored, _ := s.Load(ctx)
 	facts, err := Scan(ctx, s.Host, s.Workspace, s.Workspace)
 	if err != nil {
+		return Kept{}, err
+	}
+	// A session that went while its structure was read takes its folder with it: nothing is written there.
+	if err := ctx.Err(); err != nil {
 		return Kept{}, err
 	}
 	kept := Keep(facts, stored.Decisions, stored.Choices, now)
