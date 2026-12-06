@@ -1,6 +1,9 @@
 const STORAGE_KEY = 'swcode.sidePanel';
 const CLOSED = 'closed';
 
+/** Below this width the side panel slides over the page from the header's button instead of standing beside it. */
+export const SIDE_PANEL_NARROW = '(max-width: 1100px)';
+
 // Without storage, the choice lasts as long as the page.
 const memory = { open: true };
 

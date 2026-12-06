@@ -169,6 +169,42 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * What the analyses found in the structure the code a turn left: a warning of its own, folded to its count. Each
+ * problem is a line of its own, with the button that asks the agent to do what the analysis suggests.
+ */
+.warning {
+  padding: 10px 14px;
+  border: 1px solid var(--jl-warn);
+  border-radius: var(--jl-radius);
+  background: var(--jl-warn-soft);
+  font-size: 13px;
+  color: var(--jl-text-2);
+}
+
+.warning summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--jl-text);
+}
+
+.warning-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--jl-space-3);
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.warning-item strong {
+  color: var(--jl-text);
+}
+
+.warning-item .fix {
+  flex: none;
+  margin-left: auto;
+}
+
 .queued {
   display: flex;
   flex-direction: column;

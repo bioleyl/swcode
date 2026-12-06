@@ -111,14 +111,6 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ sessionId: z.string(), title: z.string().trim().min(1).max(120), type: z.literal('renameSession') }),
   z.object({ sessionId: z.string(), type: z.literal('deleteSession') }),
-  // Branches a session at a decision: a new session of its own holding the source's first `keep` events, then a
-  // turn with `text` as its first message. The source stays as it was.
-  z.object({
-    keep: z.number().int().min(0),
-    sessionId: z.string(),
-    text: z.string().trim().min(1),
-    type: z.literal('forkSession'),
-  }),
   // Pins a message of the session, to jump back to it from the side panel: the daemon keeps its first words as the
   // label, and answers with the sessions' list. A pin that is already there is left as it is.
   z.object({ eventId: z.string().min(1), sessionId: z.string(), type: z.literal('pinEvent') }),
@@ -288,6 +280,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ projectId: z.string(), trusted: z.boolean(), type: z.literal('setProjectTrust') }),
   // Whether the commands of the project's sessions run in a sandbox, where its host can make one.
   z.object({ on: z.boolean(), projectId: z.string(), type: z.literal('setProjectSandbox') }),
+  // Whether the project's sessions are told of its structure and may read it: the architecture report, off.
+  z.object({ on: z.boolean(), projectId: z.string(), type: z.literal('setProjectArchitecture') }),
   // Whether the project's sessions tell the person on the device that shows them: the device's own setting decides.
   z.object({ on: z.boolean(), projectId: z.string(), type: z.literal('setProjectNotifications') }),
   // Turns one of the skills the project's sessions find on or off for them, from their next turn on.

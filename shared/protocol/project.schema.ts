@@ -89,6 +89,8 @@ export const ProjectSchema = z.object({
   afterEdit: z.string().optional(),
   // What its sessions do without asking.
   allowed: ProjectAllowedSchema.optional(),
+  // Whether its sessions are told of the project's structure and may read it: they are, unless turned off here.
+  architectureOff: z.boolean().optional(),
   createdAt: z.iso.datetime(),
   // What its new sessions start with; the app's own defaults when it has none.
   defaults: SessionDefaultsSchema.optional(),

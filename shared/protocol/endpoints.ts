@@ -2,6 +2,12 @@
 export const API_PREFIX = '/api/';
 
 export const ENDPOINTS = {
+  // GET ?project=<id>: what the project keeps of its structure; POST reads the code again and keeps it.
+  architecture: '/api/architecture',
+  // POST ?project=<id>: one analysis the project reads, or the order of the layers it declares.
+  architectureChoice: '/api/architecture/choice',
+  // POST ?project=<id>: what the person made of one problem the report found.
+  architectureDecision: '/api/architecture/decision',
   // GET: what closing the desktop app would stop, and the warning its window shows first.
   closing: '/api/closing',
   // GET: the paired phones; DELETE /api/devices/<id> forgets one, its token with it.

@@ -1,4 +1,4 @@
-import type { IconName } from '../lib/icons';
+import type { IconName } from './icons.types';
 
 /** How the app shows a tool: its icon, its name, what it asks before running, and what the agent does with it. */
 export interface ToolLabel {

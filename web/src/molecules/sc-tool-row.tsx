@@ -11,22 +11,13 @@ import { ScDiff } from './sc-diff';
 import { ScPlanSteps } from './sc-plan-steps';
 import styles from './sc-tool-row.css?inline';
 
-import type { DecisionDisplay, ToolDisplay, ToolName } from '../../../shared/protocol/session.schema';
+import type { ToolDisplay, ToolName } from '../../../shared/protocol/session.schema';
 import type { SubagentLine, ToolResult, ToolRowState } from '../types/conversation.types';
 
 const OPEN = 'open';
 const CALL_ICON_SIZE = 14;
 // What a running command shows of what it printed: its last lines, from the end of what came.
 const LIVE_LINES = 8;
-
-/** A choice the model recorded, as its row shows it when opened. */
-const decisionText = (display: DecisionDisplay): string => {
-  const lines = [`Chosen: ${display.chosen}`, `Options: ${display.options.join(', ')}`];
-  if (display.why !== undefined && display.why !== '') {
-    lines.push(`Why: ${display.why}`);
-  }
-  return lines.join('\n');
-};
 const LIVE_CHARS = 4000;
 
 const callNode = (line: SubagentLine): Node => {
@@ -165,8 +156,7 @@ export class ScToolRow extends ScElement {
   private renderDisplay(display: ToolDisplay | undefined): void {
     this._refs.diff.hidden = display?.kind !== 'diff';
     this._refs.plan.hidden = display?.kind !== 'plan';
-    const text =
-      display?.kind === 'text' ? display.text : display?.kind === 'decision' ? decisionText(display) : '';
+    const text = display?.kind === 'text' ? display.text : '';
     this._refs.output.hidden = text === '';
     this._refs.diff.lines.set(display?.kind === 'diff' ? display.lines : []);
     this._refs.plan.steps.set(display?.kind === 'plan' ? [...display.steps] : []);

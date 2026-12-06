@@ -1,5 +1,5 @@
 import { createElement, css } from '@jadis/core';
-import { JlAlert, JlButton, JlCard, JlField, JlPage, JlSelect } from '@syware/jlib';
+import { JlAlert, JlButton, JlCard, JlDrawer, JlField, JlPage, JlSelect } from '@syware/jlib';
 
 import { hostLabel } from '../../../shared/hosts/host-key';
 import { ScElement } from '../base/sc-element';
@@ -12,17 +12,26 @@ import { skillsOn } from '../lib/project-skills';
 import { sessionsOf } from '../lib/session-kinds';
 import { ScTodoRow } from '../molecules/sc-todo-row';
 import { ScComposer } from '../organisms/sc-composer';
+import { ScSidePanel } from '../organisms/sc-side-panel';
 import { daemon, daemonBus } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
 import { presetChoices, presetsBus } from '../services/presets';
+import {
+  decideArchitecture,
+  fixArchitectureProblem,
+  keptArchitecture,
+  readArchitecture,
+} from '../services/project-architecture';
 import { allProjects, askForProject, findProject, projectListBus } from '../services/project-list';
 import { foundSkills, projectSkillsBus, readProjectSkills } from '../services/project-skills';
 import { allSessions, sessionListBus } from '../services/session-list';
+import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../services/side-panel';
 import { workflowsBus, workflowsFor } from '../services/workflows';
 import { BASE_STYLES } from '../styles/shared';
 import styles from './home-page.css?inline';
 
 import type { SelectOption } from '@syware/jlib';
+import type { ArchitectureView } from '../../../shared/protocol/architecture.schema';
 import type { SessionDefaults } from '../../../shared/protocol/choices.schema';
 import type { Project, ProjectTodo } from '../../../shared/protocol/project.schema';
 import type { PromptDraft } from '../types/composer.types';
@@ -57,6 +66,12 @@ export class HomePage extends ScElement {
   // The project whose todos are shown, and the ones the person pinned to this session.
   private _todosOf: string | undefined;
   private _pinned = new Set<string>();
+  // The project whose structure this page asked for, so a late answer of another one is dropped.
+  private _architectureOf: string | undefined;
+  // What the side panel shows of the project's structure, drawn again only when it changes.
+  private _architecture: ArchitectureView | undefined;
+  // Whether the page is narrow enough that the panel slides over it, in a drawer, rather than standing beside it.
+  private _panelNarrow = false;
 
   readonly route = this.useAttributes({
     project: (id) => {
@@ -71,6 +86,10 @@ export class HomePage extends ScElement {
   private readonly _refs = this.useRefs((ref) => ({
     composer: ref(ScComposer),
     newProject: ref<JlButton>('.new-project'),
+    panel: ref(ScSidePanel),
+    panelDrawer: ref(JlDrawer),
+    panelSlot: ref('.panel-slot'),
+    panelToggle: ref<JlButton>('.panel-toggle'),
     problem: ref(JlAlert),
     project: ref(JlSelect),
     todoList: ref('.todo-list'),
@@ -79,23 +98,34 @@ export class HomePage extends ScElement {
 
   templateHtml(): Node {
     return (
-      <JlPage
-        heading="New session"
-        description="Tell swcode what to work on: it works in the project’s folder."
-        appName={APP_NAME}
-        width="form">
-        <div class="where">
-          <JlField label="Project">
-            <JlSelect />
-          </JlField>
-          <JlButton class="new-project" icon="folder-plus" label="New project" />
+      <>
+        <div class="layout">
+          <div class="column">
+            <JlPage
+              heading="New session"
+              description="Tell swcode what to work on: it works in the project’s folder."
+              appName={APP_NAME}
+              width="form">
+              <JlButton class="panel-toggle" slot="actions" variant="ghost" size="sm" />
+              <div class="where">
+                <JlField label="Project">
+                  <JlSelect />
+                </JlField>
+                <JlButton class="new-project" icon="folder-plus" label="New project" />
+              </div>
+              <JlCard class="todos" heading="Todos" description={TODOS_NOTE} hidden>
+                <div class="todo-list" />
+              </JlCard>
+              <ScComposer concise={CONCISE_AT_FIRST} draftPlace={NEW_DRAFT_PLACES.code} worktreeOffered={true} />
+              <JlAlert tone="danger" hidden />
+            </JlPage>
+          </div>
+          <div class="panel-slot">
+            <ScSidePanel />
+          </div>
         </div>
-        <JlCard class="todos" heading="Todos" description={TODOS_NOTE} hidden>
-          <div class="todo-list" />
-        </JlCard>
-        <ScComposer concise={CONCISE_AT_FIRST} draftPlace={NEW_DRAFT_PLACES.code} worktreeOffered={true} />
-        <JlAlert tone="danger" hidden />
-      </JlPage>
+        <JlDrawer class="panel-drawer" heading="New session" placement="right" size="sm" />
+      </>
     );
   }
 
@@ -120,6 +150,8 @@ export class HomePage extends ScElement {
       this._chosen = value;
       this.renderChoices();
     });
+    this.wirePanel();
+    this.watchPanelWidth();
     this.onBus(daemonStatusBus, 'changed', () => this.renderProjects());
     this.onBus(projectListBus, 'changed', () => this.renderProjects());
     this.onBus(sessionListBus, 'changed', () => this.renderProjects());
@@ -219,8 +251,11 @@ export class HomePage extends ScElement {
     composer.workflows.set(offered);
     composer.workflowOffered.set(project !== undefined);
     composer.workflow.set(this._workflow);
+    this._refs.panel.daemon.set(state);
+    this._refs.panel.main.set(main);
     this.renderSkills();
     this.renderTodos();
+    this.renderArchitecture();
   }
 
   /** The skills of the project chosen, which the first message may run: read on its host once it is chosen. */
@@ -254,6 +289,124 @@ export class HomePage extends ScElement {
 
   private pin(todoId: string, pinned: boolean): void {
     pinned ? this._pinned.add(todoId) : this._pinned.delete(todoId);
+  }
+
+  /** The side panel: its button, its drawer on a narrow page, and what a project's structure offers there. */
+  private wirePanel(): void {
+    const { panel, panelDrawer, panelToggle } = this._refs;
+    panelToggle.events.register('press', () => this.togglePanel());
+    panelDrawer.events.register('open', () => this.renderPanel(true));
+    panelDrawer.events.register('close', () => this.renderPanel(false));
+    panel.events.register('fixProblem', (problem) => {
+      const project = this.chosenProject();
+      if (project !== undefined) {
+        fixArchitectureProblem(project, problem);
+      }
+    });
+    panel.events.register('acceptProblem', (problemId) => void this.acceptProblem(problemId));
+  }
+
+  /** Keeps a problem of the chosen project's structure accepted, and shows it as it now stands. */
+  private async acceptProblem(problemId: string): Promise<void> {
+    const project = this.chosenProject();
+    if (project === undefined) {
+      return;
+    }
+    const view = await decideArchitecture(project.id, problemId, 'agreed');
+    if (view !== undefined) {
+      this.showArchitecture(view);
+    }
+  }
+
+  /** The project chosen here: a session in the daemon's folder works in no project of its own. */
+  private chosenProject(): Project | undefined {
+    return findProject(this._refs.project.value.get());
+  }
+
+  /** The chosen project's structure, for the side panel: read once per project, while its tool is on. */
+  private renderArchitecture(): void {
+    const project = this.chosenProject();
+    if (!project || project.architectureOff === true) {
+      this._architectureOf = undefined;
+      this.showArchitecture(undefined);
+      return;
+    }
+    const keptView = keptArchitecture(project.id);
+    if (keptView !== undefined) {
+      this.showArchitecture(keptView);
+      return;
+    }
+    if (this._architectureOf === project.id) {
+      return;
+    }
+    const asked = project.id;
+    this._architectureOf = asked;
+    void readArchitecture(asked).then((view) => {
+      if (this._architectureOf === asked) {
+        this.showArchitecture(view);
+      }
+    });
+  }
+
+  /** The structure the panel shows, drawn only when it changes. */
+  private showArchitecture(view: ArchitectureView | undefined): void {
+    if (view === this._architecture) {
+      return;
+    }
+    this._architecture = view;
+    this._refs.panel.architecture.set(view);
+  }
+
+  /** Shows or hides the side panel: beside the page, or as a drawer over it when the page is narrow. */
+  private togglePanel(): void {
+    if (this._panelNarrow) {
+      const drawer = this._refs.panelDrawer;
+      drawer.open.get() ? drawer.close() : drawer.show();
+      return;
+    }
+    this.showPanel(!sidePanelOpen());
+  }
+
+  /** The panel stands beside a wide page and slides over a narrow one, from its button. */
+  private watchPanelWidth(): void {
+    const query = window.matchMedia(SIDE_PANEL_NARROW);
+    this._panelNarrow = query.matches;
+    this.placePanel();
+    this.renderPanel(sidePanelOpen());
+    query.addEventListener(
+      'change',
+      (event) => {
+        this._panelNarrow = event.matches;
+        this.placePanel();
+        this.renderPanel(sidePanelOpen());
+      },
+      { signal: this.killSignal }
+    );
+  }
+
+  /** Puts the panel where this width shows it: in the page's column, or in the drawer that slides over it. */
+  private placePanel(): void {
+    const { panel, panelDrawer, panelSlot } = this._refs;
+    if (this._panelNarrow) {
+      panelDrawer.append(panel);
+      return;
+    }
+    panelDrawer.close();
+    panelSlot.append(panel);
+  }
+
+  /** Shows or hides the side panel, for this page and the next ones. */
+  private showPanel(open: boolean): void {
+    setSidePanelOpen(open);
+    this.renderPanel(open);
+  }
+
+  /** Closed, the panel leaves its room to the page; its button offers the other way. */
+  private renderPanel(open: boolean): void {
+    this.reflect('panel-closed', !open);
+    const shown = this._panelNarrow ? this._refs.panelDrawer.open.get() : open;
+    this._refs.panelToggle.icon.set(shown ? 'panel-close' : 'panel-open');
+    this._refs.panelToggle.hint.set(shown ? 'Hide the side panel' : 'Show the side panel');
   }
 
   /** What the daemon refused, under the message: nothing once a new one goes. */

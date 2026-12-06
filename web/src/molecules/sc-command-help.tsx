@@ -7,8 +7,7 @@ import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-command-help.css?inline';
 
 import type { SkillSummary } from '../../../shared/protocol/skill.schema';
-import type { CommandName } from '../lib/commands';
-import type { FieldKey } from '../types/commands.types';
+import type { CommandName, FieldKey } from '../types/commands.types';
 
 const ICON_SIZE = 16;
 const SKILL_ICON = 'book-open';

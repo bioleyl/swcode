@@ -1,4 +1,4 @@
-import type { IconName } from './icons';
+import type { IconName } from '../types/icons.types';
 
 /** A project page's tabs, in the order it shows them. */
 export const PROJECT_TABS = ['sessions', 'todos', 'config', 'skills'] as const;
@@ -17,12 +17,13 @@ export const PROJECT_TAB_LABELS: Readonly<Record<ProjectTab, { label: string; ic
 export const isProjectTab = (value: string | null | undefined): value is ProjectTab =>
   PROJECT_TABS.some((tab) => tab === value);
 
-/** The Config tab's own tabs, in the order it shows them: the defaults, what the project may do, its schedules, its notices. */
-export const CONFIG_TABS = ['defaults', 'permissions', 'schedules', 'notifications'] as const;
+/** The Config tab's own tabs, in the order it shows them: the defaults, what the project may do, its structure, its schedules, its notices. */
+export const CONFIG_TABS = ['defaults', 'permissions', 'architecture', 'schedules', 'notifications'] as const;
 export type ConfigTab = (typeof CONFIG_TABS)[number];
 
 /** How each of Config's tabs shows: a new one does not compile until it is here. */
 export const CONFIG_TAB_LABELS: Readonly<Record<ConfigTab, { label: string; icon: IconName }>> = {
+  architecture: { icon: 'network', label: 'Architecture' },
   defaults: { icon: 'sliders-horizontal', label: 'Defaults' },
   notifications: { icon: 'bell', label: 'Notifications' },
   permissions: { icon: 'shield', label: 'Permissions' },

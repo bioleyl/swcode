@@ -36,9 +36,9 @@ import styles from './settings-page.css?inline';
 
 import type { SelectOption, Tone } from '@syware/jlib';
 import type { SettingName, SettingsView, SettingValues } from '../../../shared/protocol/settings.schema';
-import type { IconName } from '../lib/icons';
-import type { ModelSettingsTab, NetworkSettingsTab, SettingsPane, SettingsTopic } from '../lib/settings-topics';
-import type { SettingControl, SettingOption, SettingSection } from '../types/settings.types';
+import type { ModelSettingsTab, NetworkSettingsTab, SettingsTopic } from '../lib/settings-topics';
+import type { IconName } from '../types/icons.types';
+import type { SettingControl, SettingOption, SettingSection, SettingsPane } from '../types/settings.types';
 
 type Control = JlInput | JlSelect;
 

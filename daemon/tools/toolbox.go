@@ -9,7 +9,7 @@ import (
 
 // all is every tool, by name: a new tool name does not get offered until it is here.
 var all = map[protocol.ToolName]Tool{
-	protocol.ToolNameAgent: agentTool, protocol.ToolNameBash: bashTool, protocol.ToolNameDecision: decisionTool, protocol.ToolNameDraw: drawTool, protocol.ToolNameEdit: editTool,
+	protocol.ToolNameAgent: agentTool, protocol.ToolNameArchitecture: architectureTool, protocol.ToolNameBash: bashTool, protocol.ToolNameDraw: drawTool, protocol.ToolNameEdit: editTool,
 	protocol.ToolNameGlob: globTool, protocol.ToolNameGrep: grepTool, protocol.ToolNameImage: imageTool,
 	protocol.ToolNameKill: killTool, protocol.ToolNameNotes: notesTool, protocol.ToolNameOutput: outputTool, protocol.ToolNamePlan: planTool,
 	protocol.ToolNameQuestion: questionTool, protocol.ToolNameRead: readTool,
@@ -50,7 +50,7 @@ var (
 	// reply to them run together. They ask nobody anything and change nothing, so no order between them matters; a
 	// tool that asks would not fit, since a turn holds one permission or question at a time.
 	waitingTools = []protocol.ToolName{
-		protocol.ToolNameRead, protocol.ToolNameGrep, protocol.ToolNameGlob, protocol.ToolNameWebsearch, protocol.ToolNameWebfetch,
+		protocol.ToolNameArchitecture, protocol.ToolNameRead, protocol.ToolNameGrep, protocol.ToolNameGlob, protocol.ToolNameWebsearch, protocol.ToolNameWebfetch,
 	}
 )
 

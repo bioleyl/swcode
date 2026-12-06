@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { ArchitectureFindingSchema } from './architecture.schema.js';
 import { PermissionModeSchema, ThinkingModeSchema } from './choices.schema.js';
 import { PictureRefSchema } from './picture.schema.js';
 import { HostRefSchema, LOCAL_HOST } from './project.schema.js';
@@ -16,8 +17,6 @@ export const TOOL_NAMES = [
   'agent',
   'plan',
   'question',
-  // Records a choice that shapes the work, so the session's decision map shows it and the person can revisit it.
-  'decision',
   'websearch',
   'webfetch',
   'image',
@@ -32,6 +31,8 @@ export const TOOL_NAMES = [
   'skill',
   // Adds what the agent found out about the project to its AGENTS.md, which every session starts from.
   'notes',
+  // Reads the project’s structure from its code and keeps it, with the decisions the person made of what could change.
+  'architecture',
   // Opens a todo on the project, and closes one of them: the project's Todo tab shows them.
   'todo',
   'closetodo',
@@ -116,8 +117,7 @@ export type PlanStepStatus = PlanStep['status'];
 
 /**
  * What the app shows for a tool call besides its one-line summary: the change to a file, some text, the
- * agent's plan as it stands, a picture it made (the daemon keeps a copy to show, at `url`), or the choice it
- * recorded with the decision tool.
+ * agent's plan as it stands, or a picture it made (the daemon keeps a copy to show, at `url`).
  */
 export const ToolDisplaySchema = z.discriminatedUnion('kind', [
   z.object({
@@ -130,17 +130,9 @@ export const ToolDisplaySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
   z.object({ kind: z.literal('plan'), steps: z.array(PlanStepSchema) }),
   z.object({ kind: z.literal('image'), path: z.string(), url: z.string() }),
-  z.object({
-    chosen: z.string(),
-    kind: z.literal('decision'),
-    options: z.array(z.string()),
-    question: z.string(),
-    why: z.string().optional(),
-  }),
 ]);
 export type ToolDisplay = z.infer<typeof ToolDisplaySchema>;
 export type DiffDisplay = Extract<ToolDisplay, { kind: 'diff' }>;
-export type DecisionDisplay = Extract<ToolDisplay, { kind: 'decision' }>;
 
 /** A tool call as the model wrote it: its arguments are the model's JSON text, valid or not. */
 export const ToolCallSchema = z.object({ arguments: z.string(), id: z.string(), name: z.string() });
@@ -348,6 +340,14 @@ export const SessionEventSchema = z.discriminatedUnion('kind', [
     note: z.string().optional(),
     text: z.string(),
   }),
+  // The structure of the project the turn changed, read again from the code it left: what the analyses found that
+  // the person has not decided of. Nothing of a chat, of a project that turned the architecture off, or of a turn
+  // that changed no file.
+  z.object({
+    at,
+    findings: z.array(ArchitectureFindingSchema),
+    kind: z.literal('architectureChecked'),
+  }),
   // The files a turn wrote or edited, as they were before it changed them: the turn's restore point.
   z.object({
     at,
@@ -383,8 +383,6 @@ export const SessionSummarySchema = z.object({
   branch: z.string().optional(),
   // Token economy: each message sent asks the model to be concise.
   concise: z.boolean().default(false),
-  // The session this one forked from, when the person changed a decision and replayed from there.
-  forkOf: z.string().optional(),
   host: HostRefSchema.default(LOCAL_HOST),
   id: z.string(),
   // Commands the agent left running in the background (servers, watchers), until they end or are stopped.

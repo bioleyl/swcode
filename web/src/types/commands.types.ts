@@ -1,5 +1,7 @@
 import type { SkillSummary } from '../../../shared/protocol/skill.schema';
-import type { CommandName } from '../lib/commands';
+
+/** A command of the composer's, as its message names it. */
+export type CommandName = 'new' | 'compact' | 'todo' | 'peek' | 'help';
 
 /** What the menu and the help say of a command: what it does, its icon, and the words it takes, if any. */
 export interface CommandSpec {

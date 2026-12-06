@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import {
   GREET,
   LAPTOP,
   navItem,
+  openPanelPart,
   overflow,
   PHONE,
   settle,
@@ -77,6 +78,8 @@ describe('the workspace’s git state', () => {
 
   it('names the branch beside the folder, then what the turn left uncommitted', async () => {
     const rig = await start(EDIT_FLOW);
+    // The project keeps its structure in .swcode/, the folder its tooling owns: a project of its own leaves it out.
+    writeFileSync(join(rig.workspace, '.gitignore'), '.swcode/\n');
     git(rig.workspace, 'init', '-q', '-b', 'main');
     git(rig.workspace, 'add', '-A');
     git(rig.workspace, 'commit', '-q', '-m', 'first');
@@ -86,9 +89,14 @@ describe('the workspace’s git state', () => {
     await page.locator('home-page textarea').press('Enter');
     await page.getByText('it says').waitFor();
 
-    const chip = page.locator('session-page .git');
-    await expect.poll(() => chip.locator('.branch').textContent()).toBe('main · 1 changed');
-    expect(await chip.getAttribute('title')).toBe('On branch main, 1 file uncommitted, follows no branch.');
+    // The header's info button opens where the session works: its git, and its project.
+    await page.locator('session-page header .info').click();
+    await settle(page);
+    const info = page.locator('session-page sc-session-info');
+    await expect.poll(() => info.locator('.git-line').textContent()).toBe('main · 1 changed');
+    expect(await info.locator('.git-hint').textContent()).toBe(
+      'On branch main, 1 file uncommitted, follows no branch.'
+    );
     expect(await overflow(page)).toBe(0);
   });
 
@@ -100,7 +108,9 @@ describe('the workspace’s git state', () => {
     await page.locator('home-page textarea').press('Enter');
     await page.getByText('it says').waitFor();
 
-    await expect.poll(() => page.locator('session-page .git .branch').textContent()).toBe('no git');
+    await page.locator('session-page header .info').click();
+    await settle(page);
+    await expect.poll(() => page.locator('session-page sc-session-info .git-line').textContent()).toBe('no git');
   });
 });
 
@@ -417,6 +427,7 @@ describe('subagents', () => {
     const running = page.locator('session-page sc-tool-row[state="running"]');
     expect(await running.count()).toBe(2);
     expect(await page.locator('session-page sc-tool-row[open]').count()).toBe(0);
+    await openPanelPart(page, 'agents-section');
     await page.locator('sc-side-panel').getByText('Find the tools').waitFor();
     expect(await page.locator('session-page sc-composer .stop').isVisible()).toBe(true);
 
@@ -531,6 +542,7 @@ describe('pins', () => {
     // The pin lists the message's first words beside the session.
     const pin = page.locator('sc-side-panel .pin');
     await expect.poll(() => pin.count()).toBe(1);
+    await openPanelPart(page, 'pins-section');
     const open = pin.getByRole('button', { name: 'Pin this one' });
     await open.waitFor();
     expect(await message.getAttribute('pinned')).not.toBeNull();
@@ -584,6 +596,7 @@ describe('pins', () => {
     await conversation.locator('.items sc-tool-row').first().waitFor();
     expect(await conversation.locator('.items sc-message[author="user"]').count()).toBe(0);
 
+    await openPanelPart(page, 'pins-section');
     await page.locator('sc-side-panel .pin').getByRole('button', { name: 'Pin this one' }).click();
     const pinned = conversation.locator('.items').getByText('Pin this one', { exact: true });
     await pinned.waitFor();

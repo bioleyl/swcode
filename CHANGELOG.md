@@ -2,6 +2,32 @@
 
 All notable changes to swcode are documented here.
 
+## [0.18.0] - 2026-12-06
+
+### Added
+
+- The agent reads a project's structure from its code with a new `architecture` tool: the folders and what each uses, and twelve analyses — circles between folders and between files, instability, hubs, layering, orphans, long chains, near-twins, big folders, untested folders, complex functions, and folders that change together in git — each with what could be done about it. The report is kept in `.swcode/architecture.json` with the person's decisions, and the agent is told to read it before it adds a folder or makes one folder reach into another.
+- A project's Config has an Architecture tab: each analysis on or off, the order of its layers, and a button to read the code again; the project can turn the whole report off.
+- A session's side panel has an Architecture section, and a turn that changed files reads the structure again: undecided problems show as a folded warning in the conversation, with **Fix it** to ask the agent in that session.
+
+### Changed
+
+- The session header's folder and git facts moved into an info button and a "This session" dialog.
+- The side panel opens from the header in a drawer below 1100 pixels, and the new-session page shows the same panel beside the form.
+- The agent's browser reaches controls inside a page's shadow DOM.
+- An unreachable llm-server no longer raises the app-wide alert; the side panel names it.
+- A paired page keeps its page when the connection is lost.
+- The skill offer leaves by itself after 20 seconds, and the Skills tab installs the skill.
+
+### Removed
+
+- The decision map, the `decision` tool and replaying a session from a recorded decision.
+
+### Fixed
+
+- A wait on a command says its terminal closed when it did, even when the shell had already printed the command's end.
+- A pinned message's pin sits inside its corner.
+
 ## [0.17.1] - 2026-11-27
 
 ### Changed

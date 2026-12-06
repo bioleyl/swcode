@@ -1,4 +1,4 @@
-import type { IconName } from './icons';
+import type { IconName } from '../types/icons.types';
 
 /** The settings page's topics, in the order its menu lists them. */
 export const SETTINGS_TOPICS = [
@@ -56,9 +56,6 @@ export const MCP_SETTINGS_TAB: NetworkSettingsTab = 'mcp';
 /** The Models topic's tabs whose editors read the models while shown. */
 export const SOURCES_SETTINGS_TAB: ModelSettingsTab = 'llm-servers';
 export const PRESETS_SETTINGS_TAB: ModelSettingsTab = 'presets';
-
-/** Where the settings file's sections show: a topic of its own, or a tab of Models or Network. */
-export type SettingsPane = 'projects' | 'image-server' | 'thinking' | 'browser' | 'network';
 
 export const isSettingsTopic = (value: string | null | undefined): value is SettingsTopic =>
   SETTINGS_TOPICS.some((topic) => topic === value);

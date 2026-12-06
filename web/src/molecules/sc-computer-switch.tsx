@@ -12,8 +12,8 @@ import styles from './sc-computer-switch.css?inline';
 
 import type { SelectOption } from '@syware/jlib';
 import type { Computer, DesktopAnswer } from '../../../shared/protocol/desktop.schema';
-import type { IconName } from '../lib/icons';
 import type { ComputerAnswers, DesktopAnswerMap } from '../types/desktop.types';
+import type { IconName } from '../types/icons.types';
 
 const MANAGE = 'manage';
 const MANAGE_LABEL = 'Manage computers…';

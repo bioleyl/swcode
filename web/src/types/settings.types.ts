@@ -1,5 +1,4 @@
 import type { SettingName } from '../../../shared/protocol/settings.schema';
-import type { SettingsPane } from '../lib/settings-topics';
 
 /** Which list the models editor shows: the llm-servers, or the presets made from their models. */
 export type ModelEditorKind = 'sources' | 'presets';
@@ -20,6 +19,9 @@ export interface SettingField {
   hint: string;
   control: SettingControl;
 }
+
+/** Where the settings file's sections show: a topic of its own, or a tab of Models or Network. */
+export type SettingsPane = 'projects' | 'image-server' | 'thinking' | 'browser' | 'network';
 
 /** A part of the page: a title, and its settings in order, under one of the page's topics or tabs. */
 export interface SettingSection {

@@ -101,6 +101,18 @@ export const settle = async (page: Page) => {
   await expect.poll(() => page.locator(PAGES).count()).toBe(1);
 };
 
+/**
+ * Opens one part of the side panel, each of which sits under its own heading that opens and closes. A part already
+ * open is left alone, so a test may call it before every press on what is inside.
+ */
+export const openPanelPart = async (page: Page, part: string): Promise<void> => {
+  const section = page.locator(`session-page sc-side-panel jl-accordion-item.${part}`);
+  if ((await section.getAttribute('open')) === null) {
+    await section.locator('summary').click();
+  }
+  await settle(page);
+};
+
 /** In a session that asks before edits, picked in the composer's panel: new ones run everything. */
 export async function askForTheEdit(page: Page): Promise<void> {
   const composer = page.locator('home-page sc-composer');

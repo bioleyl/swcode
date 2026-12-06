@@ -1,0 +1,418 @@
+package architecture
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"swcode/daemon/hosts"
+)
+
+// project is a folder with the files it names, and the host that reads it.
+func project(t *testing.T, files map[string]string) (*hosts.LocalHost, string) {
+	t.Helper()
+	folder := t.TempDir()
+	for name, text := range files {
+		path := filepath.Join(folder, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hosts.NewLocalHost(hosts.LocalOptions{Home: folder}), folder
+}
+
+// scan is what reading the code of a project finds.
+func scan(t *testing.T, host *hosts.LocalHost, folder string) Facts {
+	t.Helper()
+	facts, err := Scan(context.Background(), host, folder, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return facts
+}
+
+// reading is the choices that read the named analyses and none of the others.
+func reading(ids ...string) Choices {
+	chosen := map[string]bool{}
+	for _, rule := range rules {
+		chosen[rule.ID] = slices.Contains(ids, rule.ID)
+	}
+	return Choices{Chosen: chosen}
+}
+
+// reaches is what a folder of the facts uses.
+func reaches(facts Facts, folder string) []string {
+	for _, each := range facts.Folders {
+		if each.Path == folder {
+			return each.Uses
+		}
+	}
+	return nil
+}
+
+// said is the problems one analysis found, as one text, to read them in a failing test.
+func said(problems []Problem) string {
+	lines := []string{}
+	for _, problem := range problems {
+		lines = append(lines, problem.Rule+": "+problem.Said+" —— "+problem.Suggest)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestAScanReadsTheFoldersAndWhatTheyReachInto(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":                  "module example.test\n\ngo 1.27\n",
+		"main.go":                 "package main\n\nimport (\n\t\"example.test/internal/store\"\n\t\"fmt\"\n)\n\nvar _ = fmt.Sprint\nvar _ = store.Open\n",
+		"internal/store/store.go": "package store\n\nimport \"example.test/internal/model\"\n\nvar _ = model.ID(0)\n",
+		"internal/model/model.go": "package model\n\ntype ID int\n",
+		"web/src/page.ts":         "import { id } from './lib/id';\n\nexport const shown = id;\n",
+		"web/src/lib/id.ts":       "export const id = 1;\n",
+		"web/src/lib/id.test.ts":  "import { id } from './id';\n\nexport const tested = id;\n",
+		"README.md":               "# not a source file\n",
+		"node_modules/dep/dep.ts": "import { id } from '../../web/src/lib/id';\n",
+	})
+	facts := scan(t, host, folder)
+	paths := []string{}
+	for _, each := range facts.Folders {
+		paths = append(paths, each.Path)
+	}
+	if want := []string{"", "internal/model", "internal/store", "web/src", "web/src/lib"}; !slices.Equal(paths, want) {
+		t.Fatalf("the folders are %v", paths)
+	}
+	if got := reaches(facts, ""); !slices.Equal(got, []string{"internal/store"}) {
+		t.Fatalf("the root reaches into %v", got)
+	}
+	if got := reaches(facts, "internal/store"); !slices.Equal(got, []string{"internal/model"}) {
+		t.Fatalf("internal/store reaches into %v", got)
+	}
+	if got := reaches(facts, "web/src"); !slices.Equal(got, []string{"web/src/lib"}) {
+		t.Fatalf("web/src reaches into %v", got)
+	}
+	if got := reaches(facts, "web/src/lib"); len(got) != 0 {
+		t.Fatalf("web/src/lib reaches into %v", got)
+	}
+	if facts.Read["Go"] != 3 || facts.Read["TypeScript"] != 2 || facts.Skipped != 0 {
+		t.Fatalf("read %v, skipped %d", facts.Read, facts.Skipped)
+	}
+}
+
+// TestAScanCountsWhatEachFolderHolds checks the facts the analyses read beyond the graph: what each folder holds,
+// whether it is a way into the project, and how many tests it has.
+func TestAScanCountsWhatEachFolderHolds(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":          "module example.test\n\ngo 1.27\n",
+		"main.go":         "package main\n\nvar _ = 0\n",
+		"one/one.go":      "package one\n\nvar _ = 0\n",
+		"one/one_test.go": "package one\n\nvar _ = 0\n",
+		"two/a.go":        "package two\n\nvar _ = 0\n",
+		"two/b.go":        "package two\n\nvar _ = 0\n",
+	})
+	facts := scan(t, host, folder)
+	entries := map[string]Folder{}
+	for _, each := range facts.Folders {
+		entries[each.Path] = each
+	}
+	if !entries[""].Entry {
+		t.Fatal("the root holds main.go and is no way into the project")
+	}
+	if entries["one"].Tests != 1 || entries["one"].Files != 1 {
+		t.Fatalf("one holds %d files and %d tests", entries["one"].Files, entries["one"].Tests)
+	}
+	if entries["two"].Files != 2 || entries["two"].Tests != 0 {
+		t.Fatalf("two holds %d files and %d tests", entries["two"].Files, entries["two"].Tests)
+	}
+	if entries["two"].Lines < 2 {
+		t.Fatalf("two holds %d lines", entries["two"].Lines)
+	}
+}
+
+func TestATestFileIsNotPartOfTheStructure(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":          "module example.test\n\ngo 1.27\n",
+		"main.go":         "package main\n\nimport \"example.test/one\"\n\nvar _ = one.ID(0)\n",
+		"one/one.go":      "package one\n\ntype ID int\n",
+		"one/one_test.go": "package one\n\nimport \"example.test/two\"\n\nvar _ = two.ID(0)\n",
+		"two/two.go":      "package two\n\ntype ID int\n",
+		"page.test.ts":    "import { two } from '../two/two';\n\nexport const tested = two;\n",
+	})
+	facts := scan(t, host, folder)
+	if got := reaches(facts, ""); !slices.Equal(got, []string{"one"}) {
+		t.Fatalf("the root reaches into %v", got)
+	}
+	for _, each := range facts.Folders {
+		if each.Path == "two" && len(each.UsedBy) != 0 {
+			t.Fatalf("two is reached into by %v: a test file's import counted", each.UsedBy)
+		}
+	}
+}
+
+func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod": "module example.test\n\ngo 1.27\n",
+		"a/a.go": "package a\n\nimport \"example.test/b\"\n\nvar _ = b.One\n",
+		"b/b.go": "package b\n\nimport \"example.test/a\"\n\nvar _ = a.One\n",
+		"c/c.go": "package c\n\nimport \"example.test/a\"\n\nvar _ = a.One\n",
+	})
+	facts := scan(t, host, folder)
+	problems := facts.problems(reading(CircleRule))
+	if len(problems) != 1 {
+		t.Fatalf("%d problems:\n%s", len(problems), said(problems))
+	}
+	if !strings.Contains(problems[0].Said, "a and b use each other") {
+		t.Fatalf("said %q", problems[0].Said)
+	}
+	if !strings.Contains(problems[0].Suggest, "let a not reach into b") {
+		t.Fatalf("the suggestion is %q", problems[0].Suggest)
+	}
+	if text := Keep(facts, nil, reading(CircleRule), time.Now()).Text(folder); !strings.Contains(text, "a and b use each other") || !strings.Contains(text, "Suggest:") {
+		t.Fatalf("the report says:\n%s", text)
+	}
+}
+
+func TestAFolderThatReachesIntoTooManyIsAProblem(t *testing.T) {
+	imports := strings.Builder{}
+	imports.WriteString("package main\n\nimport (\n")
+	files := map[string]string{"go.mod": "module example.test\n\ngo 1.27\n"}
+	for index := range hubFanOut {
+		name := string(rune('a' + index))
+		files["part/"+name+"/part.go"] = "package part\n\ntype ID int\n"
+		imports.WriteString("\t\"example.test/part/" + name + "\"\n")
+	}
+	files["main.go"] = imports.String() + ")\n\nvar _ = 0\n"
+	host, folder := project(t, files)
+	problems := scan(t, host, folder).problems(reading(HubRule))
+	if len(problems) != 1 || !strings.Contains(problems[0].Said, "reaches into 8 folders") {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+func TestAnImportOfADependencyIsLeftOut(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":     "module example.test\n\ngo 1.27\n",
+		"main.go":    "package main\n\nimport (\n\t\"fmt\"\n\t\"example.test/one\"\n)\n\nvar _ = fmt.Sprint\nvar _ = one.ID(0)\n",
+		"one/one.go": "package one\n\ntype ID int\n",
+		"page.ts":    "import { z } from 'zod';\nimport { one } from './one/one';\n\nexport const shown = z.string().parse(one);\n",
+	})
+	facts := scan(t, host, folder)
+	if got := reaches(facts, ""); !slices.Equal(got, []string{"one"}) {
+		t.Fatalf("the root reaches into %v", got)
+	}
+	if facts.Skipped != 0 {
+		t.Fatalf("%d files skipped", facts.Skipped)
+	}
+}
+
+func TestTheDecisionsThePersonMadeAreKept(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod": "module example.test\n\ngo 1.27\n",
+		"a/a.go": "package a\n\nimport \"example.test/b\"\n\nvar _ = b.One\n",
+		"b/b.go": "package b\n\nimport \"example.test/a\"\n\nvar _ = a.One\n",
+	})
+	store := Store{Host: host, Workspace: folder}
+	facts := scan(t, host, folder)
+	choices := reading(CircleRule)
+	circle := facts.problems(choices)[0].ID
+	if err := store.Save(context.Background(), Keep(facts, map[string]Decision{circle: Agreed}, choices, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	kept, found := store.Load(context.Background())
+	if !found || kept.Decisions[circle] != Agreed {
+		t.Fatalf("the project keeps %v", kept.Decisions)
+	}
+	if !kept.Choices.On(CircleRule) || kept.Choices.On(HubRule) {
+		t.Fatalf("the project reads %v", kept.Choices.Read())
+	}
+	if text := kept.Text(folder); !strings.Contains(text, "The person agreed to this.") {
+		t.Fatalf("the report says:\n%s", text)
+	}
+
+	// The circle is broken: the decision was of a problem that is no longer there, and is dropped.
+	host, folder = project(t, map[string]string{
+		"go.mod": "module example.test\n\ngo 1.27\n",
+		"a/a.go": "package a\n\nvar _ = 0\n",
+		"b/b.go": "package b\n\nvar _ = 0\n",
+	})
+	facts = scan(t, host, folder)
+	if kept := Keep(facts, map[string]Decision{circle: Agreed}, choices, time.Now()); len(kept.Decisions) != 0 {
+		t.Fatalf("the decision of a problem that is gone is kept: %v", kept.Decisions)
+	}
+}
+
+// TestOnlyTheAnalysesTheProjectReadsAreReported checks the choices: a problem is found only by an analysis the project
+// reads, and changing the choices reads the same facts again.
+func TestOnlyTheAnalysesTheProjectReadsAreReported(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":      "module example.test\n\ngo 1.27\n",
+		"main.go":     "package main\n\nvar _ = 0\n",
+		"lonely/a.go": "package lonely\n\nvar _ = 0\n",
+	})
+	facts := scan(t, host, folder)
+	if problems := facts.problems(reading(CircleRule)); len(problems) != 0 {
+		t.Fatalf("circles found %d problems:\n%s", len(problems), said(problems))
+	}
+	problems := facts.problems(reading(OrphanRule))
+	if len(problems) != 1 || problems[0].ID != "orphan:lonely" {
+		t.Fatalf("orphans found:\n%s", said(problems))
+	}
+	if problems := facts.problems(reading(OrphanRule, CircleRule)); len(problems) != 1 {
+		t.Fatalf("two analyses found %d problems", len(problems))
+	}
+}
+
+// TestEveryAnalysisNamedIsOneTheScanHas checks the catalogue and the analyses name the same analyses.
+func TestEveryAnalysisNamedIsOneTheScanHas(t *testing.T) {
+	named := map[string]bool{}
+	for _, rule := range rules {
+		if named[rule.ID] {
+			t.Fatalf("%s is named twice", rule.ID)
+		}
+		named[rule.ID] = true
+		if _, known := analyses[rule.ID]; !known {
+			t.Fatalf("%s is named and has no analysis", rule.ID)
+		}
+	}
+	for id := range analyses {
+		if !named[id] {
+			t.Fatalf("%s has an analysis and is not named", id)
+		}
+	}
+	for _, id := range startsOn {
+		if !named[id] {
+			t.Fatalf("%s starts on and is not named", id)
+		}
+	}
+}
+
+func TestABigFolderIsAProblem(t *testing.T) {
+	body := strings.Repeat("var _ = 0\n", bigFolderLines)
+	host, folder := project(t, map[string]string{
+		"go.mod":   "module example.test\n\ngo 1.27\n",
+		"main.go":  "package main\n\nvar _ = 0\n",
+		"big/a.go": "package big\n\n" + body,
+	})
+	problems := scan(t, host, folder).problems(reading(SizeRule))
+	if len(problems) != 1 || !strings.Contains(problems[0].Said, "a part that is really several") {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+func TestAFolderWithNoTestOfItsOwnIsAProblem(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":        "module example.test\n\ngo 1.27\n",
+		"main.go":       "package main\n\nvar _ = 0\n",
+		"one/a.go":      "package one\n\nvar _ = 0\n",
+		"one/b.go":      "package one\n\nvar _ = 0\n",
+		"one/c.go":      "package one\n\nvar _ = 0\n",
+		"two/a.go":      "package two\n\nvar _ = 0\n",
+		"two/a_test.go": "package two\n\nvar _ = 0\n",
+	})
+	problems := scan(t, host, folder).problems(reading(UntestedRule))
+	if len(problems) != 1 || problems[0].ID != "untested:one" {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+func TestTwoFilesThatUseEachOtherAreAProblem(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/a.ts": "import { b } from './b';\n\nexport const a = b;\n",
+		"web/b.ts": "import { a } from './a';\n\nexport const b = a;\n",
+	})
+	facts := scan(t, host, folder)
+	if got := reaches(facts, "web"); len(got) != 0 {
+		t.Fatalf("the folder reaches into %v: two files of one folder are no edge of the folders", got)
+	}
+	problems := facts.problems(reading(FileCircleRule))
+	if len(problems) != 1 || !strings.Contains(problems[0].Said, "web/a.ts and web/b.ts") {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+func TestAFunctionThatDecidesAlotIsAProblem(t *testing.T) {
+	body := strings.Repeat("\tif n > 0 {\n\t\ttotal++\n\t}\n", complexPoints)
+	host, folder := project(t, map[string]string{
+		"go.mod":  "module example.test\n\ngo 1.27\n",
+		"main.go": "package main\n\nfunc many(n int) int {\n\ttotal := 0\n" + body + "\treturn total\n}\n",
+	})
+	problems := scan(t, host, folder).problems(reading(ComplexityRule))
+	if len(problems) != 1 || !strings.Contains(problems[0].Said, "`many` in .") {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+func TestAnImportAgainstTheDeclaredLayersIsAProblem(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":   "module example.test\n\ngo 1.27\n",
+		"a/a.go":   "package a\n\nimport \"example.test/b\"\n\nvar _ = b.One\n",
+		"b/b.go":   "package b\n\ntype ID int\n",
+		"b/one.go": "package b\n\nvar One = 1\n",
+	})
+	facts := scan(t, host, folder)
+	choices := reading(LayeringRule)
+	choices.Layers = []string{"a", "b"}
+	problems := facts.problems(choices)
+	if len(problems) != 1 || problems[0].ID != "layering:a+b" {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+	choices.Layers = []string{"b", "a"}
+	if problems := facts.problems(choices); len(problems) != 0 {
+		t.Fatalf("the order the code has found %d problems:\n%s", len(problems), said(problems))
+	}
+}
+
+func TestFoldersThatChangeTogetherAreAProblem(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":   "module example.test\n\ngo 1.27\n",
+		"main.go":  "package main\n\nvar _ = 0\n",
+		"one/a.go": "package one\n\nvar _ = 0\n",
+		"two/a.go": "package two\n\nvar _ = 0\n",
+	})
+	git := func(args ...string) {
+		t.Helper()
+		command := exec.Command("git", append([]string{"-C", folder, "-c", "user.email=t@example.test", "-c", "user.name=T", "-c", "commit.gpgsign=false"}, args...)...)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	for commit := range togetherTimes {
+		for _, name := range []string{"one/a.go", "two/a.go"} {
+			path := filepath.Join(folder, filepath.FromSlash(name))
+			if err := os.WriteFile(path, []byte("// "+string(rune('a'+commit))+"\n"+mustRead(t, path)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", "together")
+	}
+	problems := scan(t, host, folder).problems(reading(CouplingRule))
+	if len(problems) != 1 || problems[0].ID != "coupling:one+two" {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
+// TestTheScriptReaderNamesFunctionsAndNotBranches checks the pattern the JavaScript and TypeScript complexity reads by:
+// a branch stands where a name does, and is no function.
+func TestTheScriptReaderNamesFunctionsAndNotBranches(t *testing.T) {
+	functions := readScript("const f = (x) => {\n  if (x) { return 1; }\n  return 0;\n};\n")
+	if len(functions) != 1 || functions[0].Name != "f" || functions[0].Points != 1 {
+		t.Fatalf("read %+v", functions)
+	}
+}
+
+// mustRead is a file's text, for a test that writes it back changed.
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}

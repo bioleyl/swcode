@@ -11,6 +11,13 @@ const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
     question: 'Start this agent?',
     writing: 'Briefing an agent',
   },
+  architecture: {
+    doing: 'Mapping',
+    icon: 'network',
+    name: 'Architecture',
+    question: 'Read the project’s structure?',
+    writing: 'Reading the structure',
+  },
   bash: {
     doing: 'Running',
     icon: 'terminal',
@@ -66,13 +73,6 @@ const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
     name: 'Close todo',
     question: 'Close this todo?',
     writing: 'Closing a todo',
-  },
-  decision: {
-    doing: 'Recording the decision',
-    icon: 'split',
-    name: 'Decision',
-    question: 'Record this decision?',
-    writing: 'Recording a decision',
   },
   draw: {
     doing: 'Drawing',
@@ -288,6 +288,7 @@ const terminalGrant = (summary: string, outside: boolean): Grant | undefined => 
 // What an answer for more than this call covers, as the daemon grants it (`GrantForSession`, `AllowedBy`).
 const GRANTS: Readonly<Record<ToolName, (summary: string, outside: boolean) => Grant | undefined>> = {
   agent: never,
+  architecture: never,
   bash: programsGrant,
   browserclick: never,
   browserdiagnostics: never,
@@ -296,7 +297,6 @@ const GRANTS: Readonly<Record<ToolName, (summary: string, outside: boolean) => G
   browsersnapshot: never,
   browsertype: never,
   closetodo: never,
-  decision: never,
   draw: never,
   edit: edits,
   glob: never,

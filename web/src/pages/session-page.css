@@ -18,6 +18,22 @@
   height: 100%;
 }
 
+.panel-slot {
+  display: flex;
+  min-height: 0;
+}
+
+.panel-slot sc-side-panel {
+  flex: 1;
+  min-width: 0;
+}
+
+/* In the drawer the panel has its own room already: no second edge, no second padding. */
+.panel-drawer sc-side-panel {
+  padding: 0;
+  border-left: 0;
+}
+
 /* The header and the run above the conversation: one row of the column, so the conversation keeps its own. */
 .top {
   display: flex;
@@ -29,7 +45,7 @@
   margin: var(--jl-space-4) 32px 0;
 }
 
-/* One row at any width: the path gives way first, then the title; the buttons keep their size. */
+/* One row at any width: the title gives way first; the buttons keep their size. */
 header {
   display: flex;
   align-items: center;
@@ -55,29 +71,8 @@ header jl-button,
   grid-template-columns: minmax(0, 1fr);
 }
 
-:host([panel-closed]) sc-side-panel {
+:host([panel-closed]) .panel-slot {
   display: none;
-}
-
-.chip {
-  display: inline-flex;
-  flex: 0 3 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--jl-line);
-  border-radius: var(--jl-radius-pill);
-  font-family: var(--jl-font-mono);
-  font-size: 12px;
-  color: var(--jl-text-2);
-}
-
-.path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 jl-alert {
@@ -94,8 +89,8 @@ jl-alert {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  sc-side-panel,
-  .panel-toggle {
+  /* The panel is in the drawer here; the header's button opens it. */
+  .panel-slot {
     display: none;
   }
 }
@@ -113,9 +108,5 @@ jl-alert {
   header {
     gap: var(--jl-space-2);
     padding: var(--jl-space-2) var(--jl-space-3);
-  }
-
-  .chip {
-    display: none;
   }
 }

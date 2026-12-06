@@ -1,0 +1,30 @@
+:host {
+  display: block;
+  max-width: var(--jl-page-form);
+  margin-top: var(--jl-space-4);
+}
+
+.when {
+  color: var(--jl-muted);
+  margin: 0 0 var(--jl-space-3);
+}
+
+/* The analyses, each with its switch and what it looks for. */
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-3);
+}
+
+/* The order of the layers, under the analysis that reads it. */
+.layers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--jl-space-3);
+  margin-top: var(--jl-space-4);
+}
+
+[hidden] {
+  display: none;
+}

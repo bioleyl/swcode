@@ -30,8 +30,7 @@ import type { PictureUpload } from '../../../shared/protocol/picture.schema';
 import type { PermissionMode, SessionKind, ThinkingMode } from '../../../shared/protocol/session.schema';
 import type { SkillSummary } from '../../../shared/protocol/skill.schema';
 import type { Workflow } from '../../../shared/protocol/workflow.schema';
-import type { CommandName } from '../lib/commands';
-import type { CommandLine, MenuEntry } from '../types/commands.types';
+import type { CommandLine, CommandName, MenuEntry } from '../types/commands.types';
 import type { PromptDraft } from '../types/composer.types';
 import type { Dictation, TextAround } from '../types/dictation.types';
 

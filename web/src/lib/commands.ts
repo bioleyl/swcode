@@ -1,10 +1,9 @@
 import type { SessionKind } from '../../../shared/protocol/session.schema';
 import type { SkillSummary } from '../../../shared/protocol/skill.schema';
-import type { CommandLine, CommandSpec, MenuEntry } from '../types/commands.types';
+import type { CommandLine, CommandName, CommandSpec, MenuEntry } from '../types/commands.types';
 
 /** The composer's commands, in the order the menu and the help list them. */
-export const COMMAND_NAMES = ['new', 'compact', 'todo', 'peek', 'help'] as const;
-export type CommandName = (typeof COMMAND_NAMES)[number];
+export const COMMAND_NAMES = ['new', 'compact', 'todo', 'peek', 'help'] as const satisfies readonly CommandName[];
 
 export const COMMANDS: Readonly<Record<CommandName, CommandSpec>> = {
   compact: { description: 'Summarize the conversation to free context', icon: 'fold-vertical' },

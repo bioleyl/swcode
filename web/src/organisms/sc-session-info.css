@@ -1,0 +1,52 @@
+:host {
+  display: contents;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+section + section {
+  margin-top: var(--jl-space-4);
+}
+
+/* What git says of the folder: its line, and the sentence behind it. */
+.git-line {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.git-hint {
+  color: var(--jl-muted);
+  font-size: 12px;
+}
+
+.project-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fact {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.key {
+  flex: none;
+  width: 76px;
+  color: var(--jl-muted);
+  font-size: 12px;
+}
+
+.value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[hidden] {
+  display: none;
+}

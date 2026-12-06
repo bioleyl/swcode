@@ -308,6 +308,10 @@ func New(settings config.Config, options Options) (*App, error) {
 			project, _ := app.Projects.Find(path, host)
 			return project.SandboxOff
 		},
+		ArchitectureOff: func(path string, host protocol.HostRef) bool {
+			project, _ := app.Projects.Find(path, host)
+			return project.ArchitectureOff
+		},
 		SandboxHidden: []string{realFolder(settings.DataDir)},
 		Skills:        catalog.New(logError), SkillsOff: func(path string, host protocol.HostRef) []string {
 			project, _ := app.Projects.Find(path, host)
@@ -397,6 +401,7 @@ func (a *App) routes() http.Handler {
 	a.mcpRoutes(mux)
 	a.pushRoutes(mux)
 	a.sandboxRoutes(mux)
+	a.architectureRoutes(mux)
 	mux.HandleFunc("GET "+protocol.EndpointSocket, a.socket)
 	mux.Handle("/", webApp(a.webFiles()))
 	return withCORS(withAuth(mux, a.Token, a.pairing), a.pairing)

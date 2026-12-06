@@ -19,7 +19,6 @@ import { COMPUTERS_TOPIC, SETTINGS_TOPICS } from '../lib/settings-topics';
 import { ScConnect } from '../organisms/sc-connect';
 import { NAV_ID, projectNavId, ScNav, sessionNavId } from '../organisms/sc-nav';
 import { ScProjectDialog } from '../organisms/sc-project-dialog';
-import { ROUTES } from '../routes';
 import { homeToken } from '../services/access';
 import { storedComputers } from '../services/computer-store';
 import { daemon } from '../services/daemon';
@@ -57,6 +56,7 @@ import { offerUpdate } from '../services/update-offer';
 import { offersUpdates } from '../services/updates';
 import { setWorkMode, workMode, workModeBus } from '../services/work-mode';
 import { BASE_STYLES } from '../styles/shared';
+import { ROUTES } from './routes';
 import styles from './sc-app-shell.css?inline';
 
 import type { ActiveRoute } from '@jadis/core';
@@ -64,9 +64,9 @@ import type { PaletteCommand, TabBarItem } from '@syware/jlib';
 import type { Project } from '../../../shared/protocol/project.schema';
 import type { SessionKind } from '../../../shared/protocol/session.schema';
 import type { SettingsTopic } from '../lib/settings-topics';
-import type { RouteName } from '../routes';
 import type { DaemonState } from '../types/daemon.types';
 import type { PaletteTarget, PaletteTargetMap } from '../types/palette.types';
+import type { RouteName } from './routes';
 
 const HASH_CHANGE = 'hashchange';
 const TRUST_QUESTION =

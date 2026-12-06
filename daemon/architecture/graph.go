@@ -1,0 +1,356 @@
+package architecture
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// listedChains is how many long chains the chain analysis lists, and listedTwins how many pairs of near-twins.
+const (
+	listedChains = 3
+	listedTwins  = 5
+)
+
+// circleProblems are the groups of folders that use each other, the largest first, each with the way out of it that
+// costs the least.
+func circleProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, group := range circles(facts.Folders) {
+		found = append(found, problem(CircleRule, strings.Join(group, "+"),
+			fmt.Sprintf("%s use each other, so none of them can be read or changed on its own.", names(group)),
+			breakCircle(group, facts.Folders)))
+	}
+	return found
+}
+
+// breakCircle is what could be done about a circle: the import of it that costs the least to cut, since the folder the
+// others reach for the least is the one they need the least.
+func breakCircle(group []string, folders []Folder) string {
+	from, to, cut := cheapestCut(group, folders)
+	if !cut {
+		return "Move what they share into a folder of its own that each of them may use."
+	}
+	return fmt.Sprintf("Break one way: let %s not reach into %s, which the others use the least; or move what they share into a folder of its own that each of them may use.", folderLabel(from), folderLabel(to))
+}
+
+// cheapestCut is the import of a circle that costs the least to cut: one the folder it reaches for does not answer,
+// toward the folder that reaches for the fewest of the others.
+func cheapestCut(group []string, folders []Folder) (string, string, bool) {
+	inside := map[string]bool{}
+	for _, path := range group {
+		inside[path] = true
+	}
+	edges := map[string][]string{}
+	for _, folder := range folders {
+		if !inside[folder.Path] {
+			continue
+		}
+		for _, used := range folder.Uses {
+			if inside[used] {
+				edges[folder.Path] = append(edges[folder.Path], used)
+			}
+		}
+	}
+	from, to, found := "", "", false
+	fewest := len(group)
+	for pass := 0; pass < 2 && !found; pass++ {
+		for _, one := range group {
+			for _, other := range edges[one] {
+				// An edge the other answers is half of a two-way circle: cutting it leaves the way back, so one
+				// that only goes one way is cut first.
+				if pass == 0 && slices.Contains(edges[other], one) {
+					continue
+				}
+				if reach := len(edges[other]); !found || reach < fewest {
+					from, to, fewest, found = one, other, reach, true
+				}
+			}
+		}
+	}
+	return from, to, found
+}
+
+// circles are the groups of folders that use each other, the largest first: each of a group reaches into the next.
+func circles(folders []Folder) [][]string { return stronglyConnected(usesOf(folders)) }
+
+// stronglyConnected are the groups of a graph's names that reach each other, the largest first: Tarjan's algorithm,
+// each name given the lowest index it can reach without leaving the group it is in.
+func stronglyConnected(edges map[string][]string) [][]string {
+	index := 0
+	seen := map[string]int{}
+	lowest := map[string]int{}
+	kept := map[string]bool{}
+	stack := []string{}
+	found := [][]string{}
+	names := make([]string, 0, len(edges))
+	for name := range edges {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var visit func(string)
+	visit = func(name string) {
+		seen[name], lowest[name] = index, index
+		index++
+		stack, kept[name] = append(stack, name), true
+		for _, next := range edges[name] {
+			if place, known := seen[next]; !known {
+				visit(next)
+				lowest[name] = min(lowest[name], lowest[next])
+			} else if kept[next] {
+				lowest[name] = min(lowest[name], place)
+			}
+		}
+		if lowest[name] != seen[name] {
+			return
+		}
+		group := []string{}
+		for {
+			last := stack[len(stack)-1]
+			stack, kept[last] = stack[:len(stack)-1], false
+			group = append(group, last)
+			if last == name {
+				break
+			}
+		}
+		if len(group) > 1 {
+			slices.Sort(group)
+			found = append(found, group)
+		}
+	}
+	for _, name := range names {
+		if _, known := seen[name]; !known {
+			visit(name)
+		}
+	}
+	slices.SortStableFunc(found, func(a, b []string) int { return len(b) - len(a) })
+	return found
+}
+
+// usesOf is what each folder reaches into, by its path.
+func usesOf(folders []Folder) map[string][]string {
+	uses := map[string][]string{}
+	for _, folder := range folders {
+		uses[folder.Path] = folder.Uses
+	}
+	return uses
+}
+
+// instabilityProblems are the folders many others use that reach into many of their own, so everything that uses them
+// moves whenever anything they use does.
+func instabilityProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		if !unstable(folder) {
+			continue
+		}
+		found = append(found, problem(InstabilityRule, folderLabel(folder.Path),
+			fmt.Sprintf("%s is used by %d folders and reaches into %d: a change in any of them spreads through it.", folderLabel(folder.Path), len(folder.UsedBy), len(folder.Uses)),
+			"Keep what the others need and let the rest go: split what it reaches into, or have those folders reach into the parts they need instead."))
+	}
+	return found
+}
+
+// unstable tells whether a folder many others use reaches into many of its own.
+func unstable(folder Folder) bool {
+	in, out := len(folder.UsedBy), len(folder.Uses)
+	if in < unstableFanIn || out == 0 {
+		return false
+	}
+	return float64(out)/float64(in+out) >= unstableShare
+}
+
+// hubProblems are the folders that reach into too many others; one that is unstable as well is left to that analysis,
+// so the same folder is not said twice.
+func hubProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		if unstable(folder) || len(folder.Uses) < hubFanOut {
+			continue
+		}
+		found = append(found, problem(HubRule, folderLabel(folder.Path),
+			fmt.Sprintf("%s reaches into %d folders: a change in any of them touches it.", folderLabel(folder.Path), len(folder.Uses)),
+			"Split what it reaches into by what each part of it is for, and let each part reach into the folders it needs."))
+	}
+	return found
+}
+
+// layerProblems are the imports that go against the order the project declares: a folder in a layer that reaches into
+// one above it. A folder the order does not name is left out, and none is read before the project declares an order.
+func layerProblems(facts Facts, choices Choices) []Problem {
+	layers := choices.layers()
+	level := map[string]int{}
+	for index, layer := range layers {
+		for _, folder := range layer {
+			if _, named := level[folder]; !named {
+				level[folder] = index
+			}
+		}
+	}
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		own, named := level[folder.Path]
+		if !named {
+			continue
+		}
+		for _, used := range folder.Uses {
+			above, known := level[used]
+			if !known || above <= own {
+				continue
+			}
+			found = append(found, problem(LayeringRule, folder.Path+"+"+used,
+				fmt.Sprintf("%s is in layer %d and reaches into %s in layer %d, above it: the order the project declares says it should not.", folderLabel(folder.Path), own+1, folderLabel(used), above+1),
+				fmt.Sprintf("Move what %s needs from it into a layer below, or let %s reach into it instead.", folderLabel(folder.Path), folderLabel(used))))
+		}
+	}
+	return found
+}
+
+// orphanProblems are the folders nothing reaches into and that are no way into the project: dead code, or a part with
+// no way in.
+func orphanProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		if folder.Path == "" || folder.Entry || len(folder.UsedBy) > 0 {
+			continue
+		}
+		found = append(found, problem(OrphanRule, folder.Path,
+			fmt.Sprintf("%s holds %d source files and nothing reaches into it.", folderLabel(folder.Path), folder.Files),
+			"If it is not a way into the project, it is dead code: remove it, or give it the way in it is missing."))
+	}
+	return found
+}
+
+// chainProblems are the folders whose changes reach far: what they use, and what those use in their turn.
+func chainProblems(facts Facts, _ Choices) []Problem {
+	uses := usesOf(facts.Folders)
+	reached := make([][]string, len(facts.Folders))
+	order := make([]int, len(facts.Folders))
+	for index, folder := range facts.Folders {
+		reached[index] = reachOf(folder.Path, uses)
+		order[index] = index
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		if longer := len(reached[b]) - len(reached[a]); longer != 0 {
+			return longer
+		}
+		return strings.Compare(facts.Folders[a].Path, facts.Folders[b].Path)
+	})
+	found := []Problem{}
+	for _, index := range order {
+		if len(reached[index]) < chainReach || len(found) == listedChains {
+			break
+		}
+		folder := facts.Folders[index]
+		found = append(found, problem(ChainRule, folderLabel(folder.Path),
+			fmt.Sprintf("A change in %s reaches %d folders: %s.", folderLabel(folder.Path), len(reached[index]), listOf(reached[index], 4)),
+			"Keep what it needs to the nearest of them, and let what it does not need be reached for by the folders that use it."))
+	}
+	return found
+}
+
+// reachOf is every folder a change in start reaches, itself left out.
+func reachOf(start string, uses map[string][]string) []string {
+	seen := map[string]bool{start: true}
+	queue := []string{start}
+	found := []string{}
+	for len(queue) > 0 {
+		for _, next := range uses[queue[0]] {
+			if seen[next] {
+				continue
+			}
+			seen[next] = true
+			found = append(found, next)
+			queue = append(queue, next)
+		}
+		queue = queue[1:]
+	}
+	slices.Sort(found)
+	return found
+}
+
+// listOf is the first of a list, as one sentence, the rest counted.
+func listOf(names []string, most int) string {
+	shown := names
+	rest := ""
+	if len(names) > most {
+		shown, rest = names[:most], fmt.Sprintf(" and %d more", len(names)-most)
+	}
+	return strings.Join(shown, ", ") + rest
+}
+
+// twinProblems are the pairs of folders that reach into, and are reached by, almost the same folders: one of them, or
+// both, could go.
+func twinProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for first := 0; first < len(facts.Folders); first++ {
+		for second := first + 1; second < len(facts.Folders); second++ {
+			one, two := facts.Folders[first], facts.Folders[second]
+			if !twins(one, two) {
+				continue
+			}
+			if len(found) == listedTwins {
+				return found
+			}
+			found = append(found, problem(TwinRule, one.Path+"+"+two.Path,
+				fmt.Sprintf("%s and %s reach into, and are reached by, almost the same folders.", folderLabel(one.Path), folderLabel(two.Path)),
+				"Read what each of them is for: if it is the same thing, keep one of them and let the folders around use it."))
+		}
+	}
+	return found
+}
+
+// twins tells whether two folders reach into, and are reached by, almost the same folders.
+func twins(one, two Folder) bool {
+	first, second := reachSet(one, two), reachSet(two, one)
+	if len(first) == 0 || len(second) == 0 {
+		return false
+	}
+	shared := 0
+	for path := range first {
+		if second[path] {
+			shared++
+		}
+	}
+	return float64(shared)/float64(len(first)+len(second)-shared) >= twinShare
+}
+
+// reachSet is the folders one reaches into or is reached by, the other left out: a folder twins the other when what is
+// left says the same of both.
+func reachSet(one, other Folder) map[string]bool {
+	found := map[string]bool{}
+	for _, path := range append(slices.Clone(one.Uses), one.UsedBy...) {
+		if path != other.Path && path != one.Path {
+			found[path] = true
+		}
+	}
+	return found
+}
+
+// sizeProblems are the folders that hold a lot of source: a part that is really several.
+func sizeProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		if folder.Lines < bigFolderLines {
+			continue
+		}
+		found = append(found, problem(SizeRule, folderLabel(folder.Path),
+			fmt.Sprintf("%s holds %d source files and %d lines: a part that is really several.", folderLabel(folder.Path), folder.Files, folder.Lines),
+			"Split it by what each of its parts is for, and let the folders around it use the part they need."))
+	}
+	return found
+}
+
+// untestedProblems are the folders that hold source files and no test of their own.
+func untestedProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		if folder.Files < untestedFiles || folder.Tests > 0 {
+			continue
+		}
+		found = append(found, problem(UntestedRule, folderLabel(folder.Path),
+			fmt.Sprintf("%s holds %d source files and no test of its own.", folderLabel(folder.Path), folder.Files),
+			"Test it from beside the code it holds, the way the project's own tests are written: what the folder does is then read by a test that moves with it."))
+	}
+	return found
+}

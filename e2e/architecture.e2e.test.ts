@@ -1,0 +1,79 @@
+import { basename } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  askForTheEdit,
+  configTab,
+  DESKTOP,
+  EDIT_FLOW,
+  navItem,
+  openPanelPart,
+  projectTab,
+  settle,
+  start,
+  stopRigs,
+} from './support.js';
+
+import type { Page } from 'playwright-core';
+
+afterEach(stopRigs);
+
+// The analyses the daemon knows, in the order its catalogue lists them: circles, files, instability, hubs, layers,
+// orphans, chains, twins, size, tests, complexity, coupling.
+const ANALYSES = 12;
+const ORPHANS = 5;
+
+/** One analysis's switch in the project's Architecture tab, by its place in the catalogue. */
+const toggleOf = (page: Page, index: number) =>
+  page.locator('project-page sc-project-architecture jl-switch.rule').nth(index).locator('input');
+
+describe('a project’s structure', () => {
+  it('reads the analyses the person turns on, and says beside the session what they find', async () => {
+    const rig = await start(EDIT_FLOW);
+    const page = await rig.browser.newPage({ viewport: DESKTOP });
+    await page.goto(rig.link);
+    await askForTheEdit(page);
+    await page.locator('sc-permission .allow button').click();
+    await settle(page);
+    await page.getByText('it says').waitFor();
+
+    // The project's Architecture tab lists every analysis, the three the project reads already on.
+    await navItem(page, basename(rig.workspace)).click();
+    await settle(page);
+    await projectTab(page, 'Config').click();
+    await settle(page);
+    await configTab(page, 'Architecture').click();
+    await settle(page);
+    const switches = page.locator('project-page sc-project-architecture jl-switch.rule');
+    await expect.poll(() => switches.count()).toBe(ANALYSES);
+    expect(await toggleOf(page, 0).isChecked()).toBe(true);
+    expect(await toggleOf(page, ORPHANS).isChecked()).toBe(false);
+
+    // Turned on, an analysis reads what the project keeps: no reading of the code again, and it stays on.
+    await toggleOf(page, ORPHANS).click();
+    await expect.poll(() => toggleOf(page, ORPHANS).isChecked()).toBe(true);
+    await page.reload();
+    await settle(page);
+    await projectTab(page, 'Config').click();
+    await settle(page);
+    await configTab(page, 'Architecture').click();
+    await settle(page);
+    await expect.poll(() => toggleOf(page, ORPHANS).isChecked()).toBe(true);
+
+    // The session's own panel says what the analysis found, which rule it broke, and what may be done about it.
+    await projectTab(page, 'Sessions').click();
+    await settle(page);
+    await page.locator('project-page sc-session-row').first().click();
+    await settle(page);
+    await openPanelPart(page, 'architecture-section');
+    const problem = page.locator('session-page sc-side-panel .problems .problem');
+    await expect.poll(() => problem.count()).toBe(1);
+    expect(await problem.locator('.rule').textContent()).toBe('Orphans');
+    expect(await problem.locator('.said').textContent()).toContain('nothing reaches into it');
+    // Accepted, the problem is kept agreed, which the daemon's answer says: the button is the one in force.
+    const accept = problem.locator('jl-button.accept');
+    await accept.click();
+    await expect.poll(() => accept.getAttribute('variant')).toBe('primary');
+  });
+});

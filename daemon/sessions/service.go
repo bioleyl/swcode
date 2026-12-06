@@ -123,6 +123,9 @@ type Deps struct {
 	Sandboxes *hosts.Sandboxes
 	// SandboxOff tells whether a folder's project turned the sandbox off for its sessions.
 	SandboxOff func(path string, host protocol.HostRef) bool
+	// ArchitectureOff tells whether a folder's project turned the architecture report off for its sessions: they
+	// are then neither told of the project's structure nor given the tool that reads it.
+	ArchitectureOff func(path string, host protocol.HostRef) bool
 	// SandboxHidden are folders of this computer no sandboxed command sees: the daemon's own data.
 	SandboxHidden []string
 	// Todos are the projects' todos, which the agent opens and closes.
@@ -186,7 +189,9 @@ type runningTurn struct {
 	// id is the turn's own, made before the agent runs so its restore point bears the same id as its events.
 	id string
 	// recorder keeps the files the turn changes, before it changes them; closed when the turn ends.
-	recorder  *checkpoints.Recorder
+	recorder *checkpoints.Recorder
+	// changed are the files the turn wrote or edited, told when its restore point is closed.
+	changed   []string
 	streaming *protocol.Streaming
 	// streamed builds the answer as it comes, so a page that joins late is given it without the turn rebuilding it
 	// on every token.
@@ -549,55 +554,6 @@ func (s *Service) Remove(sessionID string) string {
 		s.publishSessions()
 		return ""
 	})
-}
-
-// Fork makes a new session with the events a source session holds before `keep`, and starts its first turn with the
-// text: the person changed a decision, and the conversation replays from there. The source stays as it was.
-func (s *Service) Fork(ctx context.Context, sourceID string, keep int, text string) (protocol.SessionSummary, string) {
-	s.mu.Lock()
-	source, ok := s.sessions[sourceID]
-	if !ok {
-		s.mu.Unlock()
-		return protocol.SessionSummary{}, unknownSession
-	}
-	if working(source) {
-		s.mu.Unlock()
-		return protocol.SessionSummary{}, stillWorking
-	}
-	meta := source.meta
-	keep = max(0, min(keep, len(source.events)))
-	kept := append([]protocol.SessionEvent{}, source.events[:keep]...)
-	s.mu.Unlock()
-
-	host := meta.Host
-	created, problem := s.Create(ctx, Request{
-		Concise: meta.Concise, Host: &host, Kind: meta.Kind, Mode: meta.Mode,
-		Preset: meta.Preset, Thinking: meta.Thinking, Workspace: meta.projectFolder(),
-	})
-	if problem != "" {
-		return protocol.SessionSummary{}, problem
-	}
-
-	s.mu.Lock()
-	target, ok := s.sessions[created.ID]
-	if !ok {
-		s.mu.Unlock()
-		return protocol.SessionSummary{}, unknownSession
-	}
-	target.meta.ForkOf = sourceID
-	for _, event := range kept {
-		target.events = append(target.events, event)
-		if err := s.deps.Store.Append(created.ID, event); err != nil {
-			s.deps.LogError(err)
-		}
-	}
-	s.saveMeta(target.meta)
-	summary := summaryOf(target)
-	s.publishSessions()
-	s.mu.Unlock()
-
-	s.SendPrompt(created.ID, text, nil)
-	return summary, ""
 }
 
 // RemoveRun removes a workflow's run session and every step session of it, when none works: its record and handoff
@@ -1146,7 +1102,7 @@ func summaryOf(session *live) protocol.SessionSummary {
 		}
 	}
 	return protocol.SessionSummary{
-		Host: session.meta.Host, ID: session.meta.ID, ForkOf: session.meta.ForkOf, Jobs: append([]protocol.SessionSummaryJob{}, session.jobs...), Kind: session.meta.Kind,
+		Host: session.meta.Host, ID: session.meta.ID, Jobs: append([]protocol.SessionSummaryJob{}, session.jobs...), Kind: session.meta.Kind,
 		Concise: session.meta.Concise, Mode: session.meta.Mode, Pins: append([]protocol.SessionPin{}, session.meta.Pins...),
 		Preset: session.meta.Preset, Queued: queued, QueuedNow: session.queueNow,
 		SeenAt: session.meta.SeenAt, Status: status,

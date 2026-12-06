@@ -35,12 +35,14 @@ import { ScSessionChoices } from '../molecules/sc-session-choices';
 import { ScSessionRow } from '../molecules/sc-session-row';
 import { ScTodoRow } from '../molecules/sc-todo-row';
 import { ScProjectAllowed } from '../organisms/sc-project-allowed';
+import { ScProjectArchitecture } from '../organisms/sc-project-architecture';
 import { ScProjectSandbox } from '../organisms/sc-project-sandbox';
 import { ScProjectSchedules } from '../organisms/sc-project-schedules';
 import { daemon } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
 import { hrefOf, newSessionPath, projectTabPath, sessionPath } from '../services/navigation';
 import { presetChoices, presetsBus } from '../services/presets';
+import { setProjectArchitecture } from '../services/project-architecture';
 import {
   askToRemoveProject,
   findProject,
@@ -118,6 +120,8 @@ const AFTER_EDIT_SAVED = 'The check after each edit is saved';
 const AFTER_EDIT_CLEARED = 'No check runs after an edit any more';
 const NOTIFICATIONS_NOTE =
   'Its sessions tell you on the device that shows them — its desktop app, its phone app, a browser — when one waits for you, ends its turn, or fails. Turn it off for a project that runs in the background, and the device’s own setting decides for it.';
+const ARCHITECTURE_NOTE =
+  'Its sessions read the project’s structure from its code — which folder reaches into which, the circles, and the folders that reach into too many others — before they add a folder of their own. What the report suggests is yours to decide, and what you decide is kept and the agent follows it. Nothing is enforced. Turn it off for a project whose structure you do not want the agent to look at.';
 // A skill's line under its name: where it is, then the start of what it is for.
 const MAX_SKILL_LINE = 100;
 const ELLIPSIS = '…';
@@ -165,6 +169,8 @@ export class ProjectPage extends ScElement {
     afterEditForm: ref<HTMLFormElement>('.after-edit-form'),
     afterEditInput: ref<JlInput>('.after-edit-input'),
     allowed: ref(ScProjectAllowed),
+    architecture: ref(ScProjectArchitecture),
+    architectureOn: ref<JlSwitch>('.architecture-on'),
     choices: ref(ScSessionChoices),
     defaults: ref<JlCard>('.defaults'),
     empty: ref(JlEmpty),
@@ -270,6 +276,15 @@ export class ProjectPage extends ScElement {
                 <ScProjectAllowed />
               </JlTabPanel>
               <JlTabPanel
+                name="architecture"
+                label={CONFIG_TAB_LABELS.architecture.label}
+                icon={CONFIG_TAB_LABELS.architecture.icon}>
+                <JlCard class="architecture" heading="Architecture" description={ARCHITECTURE_NOTE}>
+                  <JlSwitch class="architecture-on" label="Read the project’s structure" />
+                </JlCard>
+                <ScProjectArchitecture />
+              </JlTabPanel>
+              <JlTabPanel
                 name="schedules"
                 label={CONFIG_TAB_LABELS.schedules.label}
                 icon={CONFIG_TAB_LABELS.schedules.icon}>
@@ -324,6 +339,7 @@ export class ProjectPage extends ScElement {
     this._refs.trust.events.register('press', () => setProjectTrust(this.route.id ?? '', true));
     this._refs.reset.events.register('press', () => this.saveDefaults(undefined));
     this._refs.notifications.events.register('change', (on) => setProjectNotifications(this.route.id ?? '', on));
+    this._refs.architectureOn.events.register('change', (on) => setProjectArchitecture(this.route.id ?? '', on));
     this._refs.skillsState.events.register('retry', () => this.loadSkills(this.route.id ?? ''));
     this._refs.swcodeBaseInProject.events.register('press', () => void this.changeSwcodeBase('project'));
     this._refs.swcodeBaseInHome.events.register('press', () => void this.changeSwcodeBase('home'));
@@ -392,6 +408,8 @@ export class ProjectPage extends ScElement {
     this._refs.allowed.project.set(project);
     this._refs.schedules.project.set(project);
     this._refs.notifications.checked.set(project.notificationsOff !== true);
+    this._refs.architectureOn.checked.set(project.architectureOff !== true);
+    this._refs.architecture.project.set(project);
     this.renderTodos(project);
     this.renderSkills(project);
     if (this._skillsOf !== project.id) {

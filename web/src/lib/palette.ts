@@ -7,7 +7,7 @@ import type { PaletteCommand } from '@syware/jlib';
 import type { SessionMatch } from '../../../shared/protocol/messages.schema';
 import type { Project } from '../../../shared/protocol/project.schema';
 import type { SessionSummary } from '../../../shared/protocol/session.schema';
-import type { PaletteTarget } from '../types/palette.types';
+import type { PaletteAction, PaletteTarget } from '../types/palette.types';
 import type { SettingsTopic } from './settings-topics';
 
 /** The palette's own actions, by id. */
@@ -17,8 +17,7 @@ export const PALETTE_ACTION = {
   newProject: 'new-project',
   newSession: 'new-session',
   theme: 'theme',
-} as const;
-type PaletteAction = (typeof PALETTE_ACTION)[keyof typeof PALETTE_ACTION];
+} as const satisfies Record<string, PaletteAction>;
 
 const SESSION_PREFIX = 'session:';
 // A session found in its conversation: the same session may be listed by its title too. Its id names the session and

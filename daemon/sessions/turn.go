@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"swcode/daemon/agent"
+	"swcode/daemon/architecture"
 	"swcode/daemon/browser"
 	"swcode/daemon/catalog"
 	"swcode/daemon/checkpoints"
@@ -29,6 +30,8 @@ type place struct {
 	sandbox *hosts.Sandbox
 	// untrusted: the folder is one the person has not trusted, and what it says of itself is not given to the agent.
 	untrusted bool
+	// architecture: the project's sessions are told of its structure and may read it.
+	architecture bool
 	// agents is the agents the person defined, which the agent tool starts by name.
 	agents *definedAgents
 }
@@ -78,8 +81,9 @@ func (s *Service) prepare(ctx context.Context, session *live) (prepared, error) 
 		skills: s.deps.Skills.PortFor(catalog.Place{
 			Host: host, Off: s.deps.SkillsOff(meta.projectFolder(), meta.Host), PersonalOnly: untrusted, Workspace: meta.Workspace,
 		}),
-		untrusted: untrusted,
-		agents:    agentsOf(host, meta.Workspace, untrusted),
+		untrusted:    untrusted,
+		architecture: s.deps.ArchitectureOff == nil || !s.deps.ArchitectureOff(meta.projectFolder(), meta.Host),
+		agents:       agentsOf(host, meta.Workspace, untrusted),
 	}
 	return prepared{
 		main: main, setup: s.setupFor(session, meta, main, where, main.Vision, limit), subagent: subagent, subagents: limit, where: where,
@@ -147,6 +151,77 @@ func (s *Service) runTurnIn(ctx context.Context, session *live, turn *runningTur
 	turn.recorder = recorder
 	s.mu.Unlock()
 	agent.RunTurn(ctx, message, s.hostFor(session, turn, ready, ready.main.Vision), ready.setup)
+	s.checkArchitecture(session, ready, turn)
+}
+
+// remindedEvery is how many turns of the session come between two of one and the same problem: a problem the person
+// leaves alone is told of again once this many have come after the one that named it, so it is not forgotten.
+const remindedEvery = 5
+
+// checkArchitecture reads the project's structure again once a turn that changed files ended, and tells the person
+// of what the analyses found that they have not decided of. Nothing of a chat, of a project that turned the
+// architecture off, or of a turn that changed no file.
+//
+// A problem the session has already told them of is not told of again until remindedEvery turns that changed files
+// have come after it: the code changes around it, but the person's answer to it does not.
+//
+// It runs beside the session's own work, on a context that outlives the turn: the scan reads every source file of
+// the project, which takes as long as the project is, and the turn is over by then whatever it finds.
+func (s *Service) checkArchitecture(session *live, ready prepared, turn *runningTurn) {
+	if len(turn.changed) == 0 || !ready.where.architecture || ready.where.host == nil || session.meta.Workspace == "" {
+		return
+	}
+	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace}
+	now := s.deps.Now()
+	s.mu.Lock()
+	warned, changed := warnedOf(session.events)
+	s.mu.Unlock()
+	s.turns.Add(1)
+	go func() {
+		defer s.turns.Done()
+		kept, err := store.Read(context.Background(), now)
+		if err != nil {
+			s.deps.LogError(err)
+			return
+		}
+		findings := []protocol.ArchitectureFinding{}
+		for _, problem := range kept.Undecided() {
+			if last, seen := warned[problem.ID]; seen && changed-last <= remindedEvery {
+				continue
+			}
+			findings = append(findings, protocol.ArchitectureFinding{
+				ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
+			})
+		}
+		if len(findings) == 0 {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		// A session deleted while its structure was read keeps no event: its file is gone for good.
+		if _, still := s.sessions[session.meta.ID]; !still {
+			return
+		}
+		s.record(session, protocol.SessionEventArchitectureChecked{Findings: findings})
+	}()
+}
+
+// warnedOf is, for each problem the session's warnings named, the number of the turn that last named it, counted in
+// the turns that changed files — the ones a scan ran after. A problem none of them named is new to this session.
+func warnedOf(events []protocol.SessionEvent) (map[string]int, int) {
+	warned := map[string]int{}
+	changed := 0
+	for _, event := range events {
+		switch value := event.Value.(type) {
+		case protocol.SessionEventArchitectureChecked:
+			for _, finding := range value.Findings {
+				warned[finding.ID] = changed
+			}
+		case protocol.SessionEventCheckpointSaved:
+			changed++
+		}
+	}
+	return warned, changed
 }
 
 // keepFilesOf takes the restore point of a coding turn, and works through a host that keeps each file before it is
@@ -189,15 +264,18 @@ func (s *Service) failTurn(session *live, message *agent.PromptMessage, err erro
 	s.record(session, protocol.SessionEventTurnFinished{ID: turnID, Message: "The host did not answer: " + err.Error(), Outcome: protocol.TurnOutcomeFailed})
 }
 
-// toolsFor is the main agent's tools: without agent when the preset allows no subagents, and with the tools of the
-// MCP servers ready now.
-func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta) tools.Box {
+// toolsFor is the main agent's tools: without agent when the preset allows no subagents, without the architecture
+// report when the project turned it off, and with the tools of the MCP servers ready now.
+func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place) tools.Box {
 	box := s.deps.Tools
 	if meta.WorkflowStepID != "" {
 		box = box.WithTool(tools.Handoff)
 	}
 	if limit != nil && limit.AtOnce == 0 {
 		box = box.Without(protocol.ToolNameAgent)
+	}
+	if !where.architecture {
+		box = box.Without(protocol.ToolNameArchitecture)
 	}
 	if s.deps.ServerTools == nil {
 		return box
@@ -225,8 +303,9 @@ func (s *Service) setupFor(session *live, meta Meta, main llm.Choice, where plac
 		Agents: toldAgents(where, limit),
 		SystemPrompt: agent.SystemPrompt(meta.Workspace, where.scratch, where.platform, agent.Servers{
 			Browser: s.deps.Browser != nil && sees, Images: s.deps.ImageURL != "", Sandbox: where.sandbox != nil,
+			Architecture: where.architecture,
 		}, limit),
-		Tools: s.toolsFor(limit, meta),
+		Tools: s.toolsFor(limit, meta, where),
 	}
 }
 
@@ -345,6 +424,7 @@ func (h *turnHost) TakeCheckpoint() []string {
 		h.service.deps.LogError(err)
 		return nil
 	}
+	h.turn.changed = files
 	return files
 }
 

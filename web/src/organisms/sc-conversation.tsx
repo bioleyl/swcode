@@ -19,6 +19,7 @@ import { BASE_STYLES } from '../styles/shared';
 import { ScCheckpointDiff } from './sc-checkpoint-diff';
 import styles from './sc-conversation.css?inline';
 
+import type { ArchitectureFinding } from '../../../shared/protocol/architecture.schema';
 import type { Streaming } from '../../../shared/protocol/messages.schema';
 import type { PictureRef } from '../../../shared/protocol/picture.schema';
 import type {
@@ -90,12 +91,20 @@ const ENDINGS: Readonly<Record<TurnOutcome, string>> = {
 
 const RESTORE_HINT = 'Restore the files this turn wrote or edited';
 const CHANGES_HINT = 'See the files as they were before this turn';
+// What the agent is asked to do about one problem of the project's structure, in this very session.
+const FIX_HINT = 'Ask the agent to do what the analysis suggests, in this session';
 
 const savedText = (count: number): string =>
   count === 1 ? '1 file saved before this turn' : `${count} files saved before this turn`;
 
 const restoredText = (count: number): string =>
   count === 1 ? 'Restored 1 file to before that turn.' : `Restored ${count} files to before that turn.`;
+
+// The structure the analyses read in the code a turn left: what it found that the person has not decided of.
+const warningLine = (count: number): string =>
+  count === 1
+    ? 'The structure of the project: 1 thing worth a decision'
+    : `The structure of the project: ${count} things worth a decision`;
 
 /**
  * The conversation of a session, drawn from its events as they come: messages, tool calls, the permission
@@ -109,6 +118,8 @@ export class ScConversation extends ScElement {
     cancelQueue: undefined;
     /** The person asked to see the files a turn changed: its id. */
     checkpointDiff: string;
+    /** The person asked the agent to do what one analysis of the project's structure suggests, in this session. */
+    fixArchitecture: ArchitectureFinding;
     /** The person asked for the terminal a command of the agent runs in: its id. */
     openTerminal: string;
     /** The person reached the top of what is shown: `older` events are missing above it. */
@@ -175,6 +186,7 @@ export class ScConversation extends ScElement {
   private _frame = 0;
 
   private readonly _handlers: SessionEventHandlers = {
+    architectureChecked: (event) => this.add(this.warningNode(event.findings)),
     assistantMessage: (event) => {
       if (event.reasoning) {
         this.thinking(event.id).finish(event.reasoning);
@@ -862,6 +874,33 @@ export class ScConversation extends ScElement {
       </p>
     );
     row.append(changes, restore);
+    return row;
+  }
+
+  /**
+   * What the analyses found in the structure the code a turn left holds, folded: the analysis that found each one,
+   * what it says, what could be done about it, and the button that asks the agent to do it — in this session.
+   */
+  private warningNode(findings: readonly ArchitectureFinding[]): Element {
+    const row = (
+      <details class="warning">
+        <summary>{warningLine(findings.length)}</summary>
+      </details>
+    );
+    for (const finding of findings) {
+      const item = (
+        <p class="warning-item">
+          <strong>{finding.label}</strong>: {finding.said} Suggest: {finding.suggest}
+        </p>
+      );
+      const fix = createElement(JlButton, {
+        attrs: { class: 'fix' },
+        props: { hint: FIX_HINT, label: 'Fix it', size: 'sm', variant: 'ghost' },
+      });
+      fix.events.register('press', () => this.events.emit('fixArchitecture', finding));
+      item.append(fix);
+      row.append(item);
+    }
     return row;
   }
 

@@ -1,55 +1,61 @@
 import { css } from '@jadis/core';
-import { JlAlert, JlBadge, JlButton, JlIcon, toast } from '@syware/jlib';
+import { JlAlert, JlBadge, JlButton, JlDrawer, toast } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../shared/protocol/messages.schema';
 import { ScElement } from '../base/sc-element';
 import { agentsOf } from '../lib/agents';
 import { SESSION_COMMANDS } from '../lib/commands';
 import { contextText, speedLine } from '../lib/format';
-import { gitLine } from '../lib/git-state';
 import { currentPlan } from '../lib/plan';
 import { presetOf, presetStatusOf } from '../lib/presets';
 import { projectFolderOf } from '../lib/project-groups';
 import { skillsOn } from '../lib/project-skills';
-import { sessionPlace } from '../lib/session-kinds';
 import { canDeleteSession, deleteHintOf, liveStatus, SESSION_STATUS_LOOKS } from '../lib/session-status';
 import { ScSessionTodos } from '../molecules/sc-session-todos';
 import { ScTitle } from '../molecules/sc-title';
 import { ScArcade } from '../organisms/sc-arcade';
 import { ScComposer } from '../organisms/sc-composer';
 import { ScConversation } from '../organisms/sc-conversation';
-import { ScDecisionMap } from '../organisms/sc-decision-map';
 import { ScPeek } from '../organisms/sc-peek';
 import { ScPlan } from '../organisms/sc-plan';
 import { ScReview } from '../organisms/sc-review';
+import { ScSessionInfo } from '../organisms/sc-session-info';
 import { ScSidePanel } from '../organisms/sc-side-panel';
 import { ScTerminal } from '../organisms/sc-terminal';
 import { ScWorkflowRun } from '../organisms/sc-workflow-run';
 import { daemon, daemonBus } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
-import { navigate, newPathOf, sessionPath } from '../services/navigation';
+import { navigate, newPathOf } from '../services/navigation';
 import { presetChoices, presetsBus } from '../services/presets';
+import {
+  architectureFixPrompt,
+  decideArchitecture,
+  fixArchitectureProblem,
+  keptArchitecture,
+  readArchitecture,
+} from '../services/project-architecture';
 import { projectAt, projectListBus } from '../services/project-list';
 import { foundSkills, projectSkillsBus, readProjectSkills } from '../services/project-skills';
 import { addProjectTodo } from '../services/project-todos';
 import { markSeen } from '../services/seen-sessions';
 import { deleteSession } from '../services/session-delete';
-import { forkSession } from '../services/session-fork';
 import { findSession, sessionListBus } from '../services/session-list';
 import { restoreCheckpoint } from '../services/session-restore';
 import { sessionRevealBus, takeReveal } from '../services/session-reveal';
 import { sessionLeft, sessionShown } from '../services/session-stream';
-import { setSidePanelOpen, sidePanelOpen } from '../services/side-panel';
+import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../services/side-panel';
 import { allTerminals, terminalKey, terminalListBus, terminalsIn } from '../services/terminals';
 import { BASE_STYLES } from '../styles/shared';
 import styles from './session-page.css?inline';
 
+import type { ArchitectureView } from '../../../shared/protocol/architecture.schema';
 import type {
   ClientMessage,
   HistoryPart,
   ServerMessage,
   Terminal,
 } from '../../../shared/protocol/messages.schema';
+import type { Project } from '../../../shared/protocol/project.schema';
 import type {
   DiffDisplay,
   SessionEvent,
@@ -64,9 +70,7 @@ import type { TerminalSize } from '../types/terminal.types';
 const NOT_FOUND = 'This session is not on the daemon.';
 const NO_PROJECT = 'This session works in no project: a todo needs one.';
 const REVIEW_HINT = 'What the workspace has uncommitted, to review and commit';
-const MAP_HINT = 'Show the decisions of this session';
-const CONVERSATION_HINT = 'Show the conversation';
-const FORK_PROBLEM = 'The session could not be branched: the daemon did not answer.';
+const INFO_HINT = 'Where this session works: its git, its project and its computer';
 const COMMITTED = 'The changes are committed';
 const VISIBILITY_CHANGE = 'visibilitychange';
 // On the host while the side panel is hidden.
@@ -136,6 +140,12 @@ export class SessionPage extends ScElement {
   private _events: SessionEvent[] = [];
   // Whether git was asked about the workspace once the session was known: later asks follow what may change it.
   private _gitAsked = false;
+  // Where the workspace stands in git, as the daemon last said: the header's info button opens it.
+  private _git: GitState | undefined;
+  // The project whose structure this page asked for, so a late answer of another one is dropped.
+  private _architectureOf: string | undefined;
+  // What the side panel shows of the project's structure, drawn again only when it changes.
+  private _architecture: ArchitectureView | undefined;
   // How many events the session holds before the ones this page has: with them, how far into the session it is.
   private _keptBack = 0;
   // Whether this page has its history yet: a search's match is marked once it has.
@@ -151,15 +161,14 @@ export class SessionPage extends ScElement {
   // What the panel lists and the view shows of the terminals: drawn again only when it changes, since the session's
   // list changes at every event of a turn.
   private _terminalsKey = '';
-  // Whether the decisions replace the conversation in its room, rather than showing beside it.
-  private _mapShown = false;
+  // Whether the page is narrow enough that the panel slides over it, in a drawer, rather than standing beside it.
+  private _panelNarrow = false;
 
   readonly route = this.useAttributes({
     id: (id) => {
       this._sessionId = id ?? '';
       this._refs.conversation.session.set(this._sessionId);
       this._refs.composer.draftPlace.set(this._sessionId);
-      this.showMap(false);
     },
   });
 
@@ -225,37 +234,32 @@ export class SessionPage extends ScElement {
       this._events = [...history.events];
       this._keptBack = history.keptBack;
       this._refs.conversation.load(history.events, history.keptBack, history.streaming);
-      this.refreshMap();
       this.revealFound();
     },
     older: (history) => {
       this._events = [...history.events, ...this._events];
       this._keptBack = history.keptBack;
       this._refs.conversation.addOlder(history.events, history.keptBack);
-      this.refreshMap();
     },
     since: (history) => {
       this._opened = true;
       this._events = [...this._events, ...history.events];
       this._refs.conversation.resume(history.events, history.streaming);
-      this.refreshMap();
       this.revealFound();
     },
   };
 
   private readonly _refs = this.useRefs((ref) => ({
     arcade: ref(ScArcade),
-    branch: ref('.branch'),
     composer: ref(ScComposer),
     conversation: ref(ScConversation),
-    git: ref('.git'),
-    map: ref(ScDecisionMap),
-    mapToggle: ref<JlButton>('.map-toggle'),
+    info: ref(ScSessionInfo),
+    infoOpen: ref<JlButton>('.info'),
     panel: ref(ScSidePanel),
+    panelDrawer: ref(JlDrawer),
+    panelSlot: ref('.panel-slot'),
     panelToggle: ref<JlButton>('.panel-toggle'),
-    path: ref('.path'),
     peek: ref(ScPeek),
-    place: ref('.place'),
     plan: ref(ScPlan),
     problem: ref(JlAlert),
     remove: ref<JlButton>('.delete'),
@@ -276,15 +280,7 @@ export class SessionPage extends ScElement {
             <header>
               <ScTitle />
               <JlBadge class="status" />
-              <span class="chip place">
-                <JlIcon name="laptop" size={14} />
-                <span class="path" />
-              </span>
-              <span class="chip git" hidden>
-                <JlIcon name="git-branch" size={14} />
-                <span class="branch" />
-              </span>
-              <JlButton class="map-toggle" icon="workflow" variant="ghost" size="sm" hint={MAP_HINT} />
+              <JlButton class="info" icon="info" variant="ghost" size="sm" hint={INFO_HINT} hidden />
               <JlButton class="review" icon="file-diff" variant="ghost" size="sm" hint={REVIEW_HINT} hidden />
               <JlButton class="delete" icon="trash" variant="ghost" size="sm" hidden />
               <JlButton class="panel-toggle" variant="ghost" size="sm" />
@@ -292,7 +288,6 @@ export class SessionPage extends ScElement {
             <ScWorkflowRun />
           </div>
           <ScConversation />
-          <ScDecisionMap hidden />
           <ScTerminal />
           <JlAlert tone="danger" hidden />
           <ScPlan hidden />
@@ -300,9 +295,13 @@ export class SessionPage extends ScElement {
           <ScSessionTodos hidden />
           <ScComposer />
         </div>
-        <ScSidePanel />
+        <div class="panel-slot">
+          <ScSidePanel />
+        </div>
         <ScArcade />
         <ScReview />
+        <ScSessionInfo />
+        <JlDrawer class="panel-drawer" heading="Session" placement="right" size="sm" />
       </>
     );
   }
@@ -321,6 +320,7 @@ export class SessionPage extends ScElement {
     this.watchDaemon();
     this.wireConversation();
     this.wireComposer();
+    this.watchPanelWidth();
     this.wireFrame();
     this.wirePins();
     this.wireTerminals();
@@ -353,6 +353,7 @@ export class SessionPage extends ScElement {
     this.onBus(projectListBus, 'changed', () => {
       this.renderSkills();
       this.renderLinkedTodos();
+      this.renderArchitecture();
     });
     this.onBus(projectSkillsBus, 'changed', () => this.renderSkills());
     this.on(document, VISIBILITY_CHANGE, () => this.noteSeen());
@@ -383,6 +384,9 @@ export class SessionPage extends ScElement {
       daemon.send({ sessionId: this._sessionId, turnId, type: 'checkpointDiff' })
     );
     conversation.events.register('openTerminal', (terminalId) => this.showTerminal(terminalId));
+    conversation.events.register('fixArchitecture', (finding) =>
+      daemon.send({ sessionId: this._sessionId, text: architectureFixPrompt(finding), type: 'sendPrompt' })
+    );
     conversation.events.register('older', (older) =>
       daemon.send({ events: HISTORY_EVENTS, keptBack: older, sessionId: this._sessionId, type: 'olderEvents' })
     );
@@ -440,10 +444,13 @@ export class SessionPage extends ScElement {
       daemon.send({ sessionId: this._sessionId, title, type: 'renameSession' })
     );
     this._refs.remove.events.register('press', () => void this.deleteSession());
-    this._refs.mapToggle.events.register('press', () => this.showMap(!this._mapShown));
-    this._refs.map.events.register('change', (change) => void this.changeDecision(change.keep, change.text));
     this.wireReview();
-    this._refs.panelToggle.events.register('press', () => this.showPanel(!sidePanelOpen()));
+    this.wireInfo();
+    this.wireArchitecture();
+    this._refs.panelToggle.events.register('press', () => this.togglePanel());
+    const drawer = this._refs.panelDrawer;
+    drawer.events.register('open', () => this.renderPanel(true));
+    drawer.events.register('close', () => this.renderPanel(false));
     this._refs.panel.events.register('stopJob', (jobId) =>
       daemon.send({ jobId, sessionId: this._sessionId, type: 'stopJob' })
     );
@@ -461,6 +468,54 @@ export class SessionPage extends ScElement {
     review.events.register('commit', (message) =>
       daemon.send({ message, sessionId: this._sessionId, type: 'commitChanges' })
     );
+  }
+
+  /**
+   * The project's structure: a problem is fixed by a session of its own, or accepted, so the project keeps it agreed
+   * and the agent follows it.
+   */
+  private wireArchitecture(): void {
+    const { panel } = this._refs;
+    panel.events.register('fixProblem', (problem) => {
+      const project = this.projectInView();
+      if (project !== undefined) {
+        fixArchitectureProblem(project, problem);
+      }
+    });
+    panel.events.register('acceptProblem', (problemId) => void this.acceptProblem(problemId));
+  }
+
+  /** Keeps a problem of the project's structure accepted, and shows it as it now stands. */
+  private async acceptProblem(problemId: string): Promise<void> {
+    const project = this.projectInView();
+    if (project === undefined) {
+      return;
+    }
+    const view = await decideArchitecture(project.id, problemId, 'agreed');
+    if (view !== undefined) {
+      this.showArchitecture(view);
+    }
+  }
+
+  /** The project the session in view works in, when it works in one: a chat works in none. */
+  private projectInView(): Project | undefined {
+    const session = findSession(this._sessionId);
+    return session === undefined ? undefined : this.projectOf(session);
+  }
+
+  /** Where the session stands: its button opens the git and the project, as they are now. */
+  private wireInfo(): void {
+    this._refs.infoOpen.events.register('press', () => {
+      const session = findSession(this._sessionId);
+      if (session !== undefined) {
+        this._refs.info.show(session, this._git, this.projectOf(session));
+      }
+    });
+  }
+
+  /** The project the session works in: the one its folder is, when it is one. A chat works in none. */
+  private projectOf(session: SessionSummary): Project | undefined {
+    return session.kind === 'code' ? projectAt(projectFolderOf(session), session.host) : undefined;
   }
 
   /** A commit of the workspace was made, or git refused it: the review says which, and a toast that it is done. */
@@ -485,12 +540,11 @@ export class SessionPage extends ScElement {
     daemon.send({ sessionId: this._sessionId, type: 'gitState' });
   }
 
-  /** The branch and what waits on it, beside the folder; nothing where git could not say. */
+  /** Where the workspace stands in git, kept for the info button; nothing where git could not say. */
   private showGit(state: GitState): void {
-    const line = gitLine(state);
-    this._refs.git.hidden = line === undefined;
-    this._refs.git.title = line?.hint ?? '';
-    this._refs.branch.textContent = line?.text ?? '';
+    this._git = state;
+    // The info button's dialog says the same, and is kept true to while it is open.
+    this._refs.info.git.set(state);
   }
 
   /**
@@ -725,7 +779,10 @@ export class SessionPage extends ScElement {
     if (event.kind === 'turnFinished') {
       this.askGit();
     }
-    this.refreshMap();
+    if (event.kind === 'architectureChecked') {
+      // The daemon read the project's structure again at the end of the turn: the panel shows what it keeps now.
+      this.refreshArchitecture();
+    }
     if (PLAN_EVENTS.has(event.kind)) {
       this._refs.plan.show(currentPlan(this._events));
     }
@@ -777,54 +834,62 @@ export class SessionPage extends ScElement {
     this._refs.problem.hidden = text === '';
   }
 
+  /** Shows or hides the side panel: beside the conversation, or as a drawer over it when the page is narrow. */
+  private togglePanel(): void {
+    if (this._panelNarrow) {
+      const drawer = this._refs.panelDrawer;
+      drawer.open.get() ? drawer.close() : drawer.show();
+      return;
+    }
+    this.showPanel(!sidePanelOpen());
+  }
+
+  /** The panel stands beside a wide page and slides over a narrow one, from the header's button. */
+  private watchPanelWidth(): void {
+    const query = window.matchMedia(SIDE_PANEL_NARROW);
+    this._panelNarrow = query.matches;
+    this.placePanel();
+    query.addEventListener(
+      'change',
+      (event) => {
+        this._panelNarrow = event.matches;
+        this.placePanel();
+        this.renderPanel(sidePanelOpen());
+      },
+      { signal: this.killSignal }
+    );
+  }
+
+  /** Puts the panel where this width shows it: in the page's column, or in the drawer that slides over it. */
+  private placePanel(): void {
+    const { panel, panelDrawer, panelSlot } = this._refs;
+    if (this._panelNarrow) {
+      panelDrawer.append(panel);
+      return;
+    }
+    panelDrawer.close();
+    panelSlot.append(panel);
+  }
+
   /** Shows or hides the side panel, for this page and the next ones. */
   private showPanel(open: boolean): void {
     setSidePanelOpen(open);
     this.renderPanel(open);
   }
 
-  /** The decisions replace the conversation in its room, or give it back; the map takes what the page holds. */
-  private showMap(shown: boolean): void {
-    this._mapShown = shown;
-    this._refs.conversation.hidden = shown;
-    this._refs.map.hidden = !shown;
-    this._refs.mapToggle.icon.set(shown ? 'message' : 'workflow');
-    this._refs.mapToggle.hint.set(shown ? CONVERSATION_HINT : MAP_HINT);
-    if (!shown) {
-      return;
-    }
-    this._refs.map.history.set([...this._events]);
-    this._refs.map.showLatest();
-  }
-
-  /** The map follows the session while it is shown: a turn's new decisions come as its events do. */
-  private refreshMap(): void {
-    if (this._mapShown) {
-      this._refs.map.history.set([...this._events]);
-    }
-  }
-
-  /** The person changed an answer or a choice: a new session starts from that decision, with the change. */
-  private async changeDecision(keep: number, text: string): Promise<void> {
-    const sessionId = await forkSession(this._sessionId, this._keptBack + keep, text);
-    if (sessionId === undefined) {
-      this.showProblem(FORK_PROBLEM);
-      return;
-    }
-    navigate(sessionPath(sessionId));
-  }
-
   /** Closed, the panel leaves its room to the conversation; its button offers the other way. */
   private renderPanel(open: boolean): void {
     this.reflect(PANEL_CLOSED, !open);
-    this._refs.panelToggle.icon.set(open ? 'panel-close' : 'panel-open');
-    this._refs.panelToggle.hint.set(open ? 'Hide the side panel' : 'Show the side panel');
+    const shown = this._panelNarrow ? this._refs.panelDrawer.open.get() : open;
+    this._refs.panelToggle.icon.set(shown ? 'panel-close' : 'panel-open');
+    this._refs.panelToggle.hint.set(shown ? 'Hide the side panel' : 'Show the side panel');
   }
 
   private renderSummary(): void {
     const session = findSession(this._sessionId);
     this._refs.title.value.set(session?.title ?? NOT_FOUND);
     this._refs.title.fixed.set(session === undefined);
+    this._refs.panelDrawer.heading.set(session?.title ?? 'Session');
     this.renderDelete(session);
     this._refs.status.hidden = session === undefined;
     this._refs.status.showStatus(SESSION_STATUS_LOOKS[session ? liveStatus(session) : 'idle']);
@@ -835,19 +900,20 @@ export class SessionPage extends ScElement {
     this._refs.panel.pins.set(pins);
     this._refs.conversation.pinned.set(pins.map((pin) => pin.id));
     const kind = session?.kind ?? 'code';
-    this._refs.place.hidden = kind === 'chat';
-    // A chat works in no folder: it has nothing to review.
-    this._refs.reviewOpen.hidden = session === undefined || kind === 'chat';
+    // A chat works in no folder: it has nothing to review, and no git or project to say of.
+    const coding = session !== undefined && kind === 'code';
+    this._refs.infoOpen.hidden = !coding;
+    this._refs.reviewOpen.hidden = !coding;
     if (!this._gitAsked) {
       this.askGit();
     }
-    this._refs.path.textContent = session ? sessionPlace(session) : '';
     this._refs.conversation.workspace.set(session?.workspace ?? '');
     this._refs.composer.kind.set(kind);
     this._refs.composer.commands.set([...SESSION_COMMANDS[kind]]);
     this.renderTerminals();
     this.renderSkills();
     this.renderLinkedTodos();
+    this.renderArchitecture();
     this._refs.composer.mode.set(session?.mode ?? 'auto');
     this._refs.composer.thinking.set(session?.thinking ?? 'full');
     this._refs.composer.preset.set(session?.preset ?? '');
@@ -885,7 +951,7 @@ export class SessionPage extends ScElement {
    */
   private renderSkills(): void {
     const session = findSession(this._sessionId);
-    const project = session?.kind === 'code' ? projectAt(projectFolderOf(session), session.host) : undefined;
+    const project = session === undefined ? undefined : this.projectOf(session);
     this._refs.composer.skills.set(project ? skillsOn(foundSkills(project.id), project) : []);
     if (!project || project.id === this._skillsOf) {
       return;
@@ -897,8 +963,62 @@ export class SessionPage extends ScElement {
   /** The project's todos this session was pinned to, in the order the project lists them. */
   private renderLinkedTodos(): void {
     const session = findSession(this._sessionId);
-    const project = session?.kind === 'code' ? projectAt(projectFolderOf(session), session.host) : undefined;
+    const project = session === undefined ? undefined : this.projectOf(session);
     this._refs.todos.todos.set(project?.todos.filter((todo) => todo.sessionId === this._sessionId) ?? []);
+  }
+
+  /**
+   * The project's structure, for the side panel: read once the session's project is known, and only while its
+   * architecture tool is on. A chat works in no project, and a project turned off shows no section.
+   */
+  private renderArchitecture(): void {
+    const session = findSession(this._sessionId);
+    const project = session === undefined ? undefined : this.projectOf(session);
+    if (!project || project.architectureOff === true) {
+      this._architectureOf = undefined;
+      this.showArchitecture(undefined);
+      return;
+    }
+    const keptView = keptArchitecture(project.id);
+    if (keptView !== undefined) {
+      this.showArchitecture(keptView);
+      return;
+    }
+    if (this._architectureOf === project.id) {
+      return;
+    }
+    const asked = project.id;
+    this._architectureOf = asked;
+    void readArchitecture(asked).then((view) => {
+      if (this._architectureOf === asked) {
+        this.showArchitecture(view);
+      }
+    });
+  }
+
+  /** The structure the panel shows, drawn only when it changes: the session's list changes at every event. */
+  private showArchitecture(view: ArchitectureView | undefined): void {
+    if (view === this._architecture) {
+      return;
+    }
+    this._architecture = view;
+    this._refs.panel.architecture.set(view);
+  }
+
+  /**
+   * The project's structure read again at the end of a turn: the panel shows what the project keeps now, without
+   * reading the code a second time — the daemon did that already, and kept it.
+   */
+  private refreshArchitecture(): void {
+    const project = this.projectInView();
+    if (project === undefined || project.architectureOff === true) {
+      return;
+    }
+    void readArchitecture(project.id).then((view) => {
+      if (view !== undefined) {
+        this.showArchitecture(view);
+      }
+    });
   }
 
   /** The session in view is seen as it is now, while the window shows it: its icon in the navigation empties. */

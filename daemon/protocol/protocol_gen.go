@@ -17,6 +17,8 @@ var (
 	_ = utf8.RuneCountInString
 )
 
+var ArchitectureDecisions = []ArchitectureDecision{ArchitectureDecisionAgreed, ArchitectureDecisionRefused}
+
 var PermissionModes = []PermissionMode{PermissionModeAuto, PermissionModeAcceptEdits, PermissionModeAsk}
 
 var ThinkingModes = []ThinkingMode{ThinkingModeFull, ThinkingModeMedium, ThinkingModeLow, ThinkingModeOff}
@@ -73,7 +75,7 @@ var SessionKinds = []SessionKind{SessionKindCode, SessionKindChat}
 
 var SessionStatuses = []SessionStatus{SessionStatusIdle, SessionStatusWorking, SessionStatusWaiting}
 
-var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameDecision, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
+var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
 
 var TurnOutcomes = []TurnOutcome{TurnOutcomeDone, TurnOutcomeStopped, TurnOutcomeFailed, TurnOutcomeLimit}
 
@@ -108,29 +110,32 @@ const APIPrefix = "/api/"
 const BearerPrefix = "Bearer "
 
 const (
-	EndpointClosing        = "/api/closing"
-	EndpointDevices        = "/api/devices"
-	EndpointHealth         = "/api/health"
-	EndpointImages         = "/api/images"
-	EndpointMcp            = "/api/mcp"
-	EndpointModels         = "/api/models"
-	EndpointPairing        = "/api/pairing"
-	EndpointPairingPending = "/api/pairing/pending"
-	EndpointPush           = "/api/push"
-	EndpointSandbox        = "/api/sandbox"
-	EndpointSettings       = "/api/settings"
-	EndpointSettingsModels = "/api/settings/models"
-	EndpointSkills         = "/api/skills"
-	EndpointSocket         = "/api/socket"
-	EndpointStartup        = "/api/startup"
-	EndpointStatus         = "/api/status"
-	EndpointStop           = "/api/stop"
-	EndpointSwcodeBase     = "/api/swcode-base"
-	EndpointSwcodeBaseHome = "/api/swcode-base/home"
-	EndpointTailnet        = "/api/tailnet"
-	EndpointUpdate         = "/api/update"
-	EndpointUpdateCheck    = "/api/update/check"
-	EndpointUpdateInstall  = "/api/update/install"
+	EndpointArchitecture         = "/api/architecture"
+	EndpointArchitectureChoice   = "/api/architecture/choice"
+	EndpointArchitectureDecision = "/api/architecture/decision"
+	EndpointClosing              = "/api/closing"
+	EndpointDevices              = "/api/devices"
+	EndpointHealth               = "/api/health"
+	EndpointImages               = "/api/images"
+	EndpointMcp                  = "/api/mcp"
+	EndpointModels               = "/api/models"
+	EndpointPairing              = "/api/pairing"
+	EndpointPairingPending       = "/api/pairing/pending"
+	EndpointPush                 = "/api/push"
+	EndpointSandbox              = "/api/sandbox"
+	EndpointSettings             = "/api/settings"
+	EndpointSettingsModels       = "/api/settings/models"
+	EndpointSkills               = "/api/skills"
+	EndpointSocket               = "/api/socket"
+	EndpointStartup              = "/api/startup"
+	EndpointStatus               = "/api/status"
+	EndpointStop                 = "/api/stop"
+	EndpointSwcodeBase           = "/api/swcode-base"
+	EndpointSwcodeBaseHome       = "/api/swcode-base/home"
+	EndpointTailnet              = "/api/tailnet"
+	EndpointUpdate               = "/api/update"
+	EndpointUpdateCheck          = "/api/update/check"
+	EndpointUpdateInstall        = "/api/update/install"
 )
 
 const ProjectParam = "project"
@@ -146,6 +151,22 @@ var pattern3 = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 var pattern4 = regexp.MustCompile("^[^/\\\\]+$")
 
 var pattern5 = regexp.MustCompile("^\\d{6}$")
+
+type ArchitectureDecision string
+
+const (
+	ArchitectureDecisionAgreed  ArchitectureDecision = "agreed"
+	ArchitectureDecisionRefused ArchitectureDecision = "refused"
+)
+
+// Valid tells whether v is one of the ArchitectureDecision values.
+func (v ArchitectureDecision) Valid() bool {
+	switch v {
+	case ArchitectureDecisionAgreed, ArchitectureDecisionRefused:
+		return true
+	}
+	return false
+}
 
 type PermissionMode string
 
@@ -367,7 +388,6 @@ const (
 	ToolNameAgent              ToolName = "agent"
 	ToolNamePlan               ToolName = "plan"
 	ToolNameQuestion           ToolName = "question"
-	ToolNameDecision           ToolName = "decision"
 	ToolNameWebsearch          ToolName = "websearch"
 	ToolNameWebfetch           ToolName = "webfetch"
 	ToolNameImage              ToolName = "image"
@@ -378,6 +398,7 @@ const (
 	ToolNameReadterminal       ToolName = "readterminal"
 	ToolNameSkill              ToolName = "skill"
 	ToolNameNotes              ToolName = "notes"
+	ToolNameArchitecture       ToolName = "architecture"
 	ToolNameTodo               ToolName = "todo"
 	ToolNameClosetodo          ToolName = "closetodo"
 	ToolNameWorkflow           ToolName = "workflow"
@@ -396,7 +417,7 @@ const (
 // Valid tells whether v is one of the ToolName values.
 func (v ToolName) Valid() bool {
 	switch v {
-	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameDecision, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
+	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
 		return true
 	}
 	return false
@@ -601,6 +622,150 @@ func (v Restart) Valid() bool {
 		return true
 	}
 	return false
+}
+
+type ArchitectureChoiceAsked struct {
+	Layers []string `json:"layers,omitempty"`
+	On     bool     `json:"on,omitempty"`
+	RuleID string   `json:"ruleId,omitempty"`
+}
+
+type ArchitectureDecisionAsked struct {
+	Decision  ArchitectureDecision `json:"decision"`
+	ProblemID string               `json:"problemId"`
+}
+
+func (v *ArchitectureDecisionAsked) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureDecisionAsked
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureDecisionAsked(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureDecisionAsked) Normalize() error {
+	if !v.Decision.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "decision", v.Decision)
+	}
+	return nil
+}
+
+type ArchitectureFinding struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Said    string `json:"said"`
+	Suggest string `json:"suggest"`
+}
+
+type ArchitectureFolder struct {
+	Path   string   `json:"path"`
+	UsedBy []string `json:"usedBy"`
+	Uses   []string `json:"uses"`
+}
+
+func (v ArchitectureFolder) MarshalJSON() ([]byte, error) {
+	type plain ArchitectureFolder
+	p := plain(v)
+	if p.UsedBy == nil {
+		p.UsedBy = []string{}
+	}
+	if p.Uses == nil {
+		p.Uses = []string{}
+	}
+	return json.Marshal(p)
+}
+
+func (v *ArchitectureFolder) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureFolder
+	p := plain{UsedBy: []string{}, Uses: []string{}}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureFolder(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureFolder) Normalize() error {
+	return nil
+}
+
+type ArchitectureProblem struct {
+	Decided ArchitectureDecision `json:"decided,omitempty"`
+	ID      string               `json:"id"`
+	Rule    string               `json:"rule"`
+	Said    string               `json:"said"`
+	Suggest string               `json:"suggest"`
+}
+
+func (v *ArchitectureProblem) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureProblem
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureProblem(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureProblem) Normalize() error {
+	if v.Decided != "" && !v.Decided.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "decided", v.Decided)
+	}
+	return nil
+}
+
+type ArchitectureRule struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	On    bool   `json:"on"`
+	Said  string `json:"said"`
+}
+
+type ArchitectureView struct {
+	Derived  string                `json:"derived,omitempty"`
+	Folders  []ArchitectureFolder  `json:"folders"`
+	Layers   []string              `json:"layers"`
+	Problem  string                `json:"problem,omitempty"`
+	Problems []ArchitectureProblem `json:"problems"`
+	Rules    []ArchitectureRule    `json:"rules"`
+}
+
+func (v ArchitectureView) MarshalJSON() ([]byte, error) {
+	type plain ArchitectureView
+	p := plain(v)
+	if p.Folders == nil {
+		p.Folders = []ArchitectureFolder{}
+	}
+	if p.Layers == nil {
+		p.Layers = []string{}
+	}
+	if p.Problems == nil {
+		p.Problems = []ArchitectureProblem{}
+	}
+	if p.Rules == nil {
+		p.Rules = []ArchitectureRule{}
+	}
+	return json.Marshal(p)
+}
+
+func (v *ArchitectureView) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureView
+	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, Problems: []ArchitectureProblem{}, Rules: []ArchitectureRule{}}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureView(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureView) Normalize() error {
+	return nil
 }
 
 type SessionDefaults struct {
@@ -939,6 +1104,7 @@ func (v *ProjectSchedule) Normalize() error {
 type Project struct {
 	AfterEdit        string            `json:"afterEdit,omitempty"`
 	Allowed          *ProjectAllowed   `json:"allowed,omitempty"`
+	ArchitectureOff  bool              `json:"architectureOff,omitempty"`
 	CreatedAt        string            `json:"createdAt"`
 	Defaults         *SessionDefaults  `json:"defaults,omitempty"`
 	Host             HostRef           `json:"host"`
@@ -1536,6 +1702,8 @@ func (SessionEventSubagentFinished) isSessionEvent() {}
 
 func (SessionEventSubagentReport) isSessionEvent() {}
 
+func (SessionEventArchitectureChecked) isSessionEvent() {}
+
 func (SessionEventCheckpointSaved) isSessionEvent() {}
 
 func (SessionEventCheckpointRestored) isSessionEvent() {}
@@ -1695,6 +1863,12 @@ func (u *SessionEvent) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
+	case "\"architectureChecked\"":
+		var value SessionEventArchitectureChecked
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
 	case "\"checkpointSaved\"":
 		var value SessionEventCheckpointSaved
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -1744,6 +1918,7 @@ type SessionEventMapper[R any] interface {
 	SubagentActivity(SessionEventSubagentActivity) R
 	SubagentFinished(SessionEventSubagentFinished) R
 	SubagentReport(SessionEventSubagentReport) R
+	ArchitectureChecked(SessionEventArchitectureChecked) R
 	CheckpointSaved(SessionEventCheckpointSaved) R
 	CheckpointRestored(SessionEventCheckpointRestored) R
 	TurnFinished(SessionEventTurnFinished) R
@@ -1798,6 +1973,8 @@ func MapSessionEvent[R any](u SessionEvent, m SessionEventMapper[R]) R {
 		return m.SubagentFinished(value)
 	case SessionEventSubagentReport:
 		return m.SubagentReport(value)
+	case SessionEventArchitectureChecked:
+		return m.ArchitectureChecked(value)
 	case SessionEventCheckpointSaved:
 		return m.CheckpointSaved(value)
 	case SessionEventCheckpointRestored:
@@ -2045,8 +2222,6 @@ func (ToolDisplayPlan) isToolDisplay() {}
 
 func (ToolDisplayImage) isToolDisplay() {}
 
-func (ToolDisplayDecision) isToolDisplay() {}
-
 func (u ToolDisplay) MarshalJSON() ([]byte, error) {
 	if u.Value == nil {
 		return nil, errors.New("protocol: an empty ToolDisplay")
@@ -2086,12 +2261,6 @@ func (u *ToolDisplay) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
-	case "\"decision\"":
-		var value ToolDisplayDecision
-		if err := json.Unmarshal(data, &value); err != nil {
-			return err
-		}
-		u.Value = value
 	default:
 		return fmt.Errorf("protocol: no ToolDisplay with kind %s", head.Key)
 	}
@@ -2104,7 +2273,6 @@ type ToolDisplayMapper[R any] interface {
 	Text(ToolDisplayText) R
 	Plan(ToolDisplayPlan) R
 	Image(ToolDisplayImage) R
-	Decision(ToolDisplayDecision) R
 }
 
 // MapToolDisplay calls the mapper's method for the variant u holds.
@@ -2118,8 +2286,6 @@ func MapToolDisplay[R any](u ToolDisplay, m ToolDisplayMapper[R]) R {
 		return m.Plan(value)
 	case ToolDisplayImage:
 		return m.Image(value)
-	case ToolDisplayDecision:
-		return m.Decision(value)
 	}
 	panic(fmt.Sprintf("protocol: an empty or unknown ToolDisplay %T", u.Value))
 }
@@ -2184,25 +2350,6 @@ func (v ToolDisplayImage) MarshalJSON() ([]byte, error) {
 		Key string `json:"kind"`
 		plain
 	}{"image", p})
-}
-
-type ToolDisplayDecision struct {
-	Chosen   string   `json:"chosen"`
-	Options  []string `json:"options"`
-	Question string   `json:"question"`
-	Why      string   `json:"why,omitempty"`
-}
-
-func (v ToolDisplayDecision) MarshalJSON() ([]byte, error) {
-	type plain ToolDisplayDecision
-	p := plain(v)
-	if p.Options == nil {
-		p.Options = []string{}
-	}
-	return json.Marshal(struct {
-		Key string `json:"kind"`
-		plain
-	}{"decision", p})
 }
 
 type SessionEventPermissionAnswered struct {
@@ -2479,6 +2626,23 @@ func (v SessionEventSubagentReport) MarshalJSON() ([]byte, error) {
 	}{"subagentReport", p})
 }
 
+type SessionEventArchitectureChecked struct {
+	At       string                `json:"at"`
+	Findings []ArchitectureFinding `json:"findings"`
+}
+
+func (v SessionEventArchitectureChecked) MarshalJSON() ([]byte, error) {
+	type plain SessionEventArchitectureChecked
+	p := plain(v)
+	if p.Findings == nil {
+		p.Findings = []ArchitectureFinding{}
+	}
+	return json.Marshal(struct {
+		Key string `json:"kind"`
+		plain
+	}{"architectureChecked", p})
+}
+
 type SessionEventCheckpointSaved struct {
 	At     string   `json:"at"`
 	Files  []string `json:"files"`
@@ -2557,7 +2721,6 @@ type SessionPin struct {
 type SessionSummary struct {
 	Branch         string              `json:"branch,omitempty"`
 	Concise        bool                `json:"concise"`
-	ForkOf         string              `json:"forkOf,omitempty"`
 	Host           HostRef             `json:"host"`
 	ID             string              `json:"id"`
 	Jobs           []SessionSummaryJob `json:"jobs"`
@@ -2644,8 +2807,6 @@ func (ClientMessageRenameSession) isClientMessage() {}
 
 func (ClientMessageDeleteSession) isClientMessage() {}
 
-func (ClientMessageForkSession) isClientMessage() {}
-
 func (ClientMessagePinEvent) isClientMessage() {}
 
 func (ClientMessageUnpinEvent) isClientMessage() {}
@@ -2726,6 +2887,8 @@ func (ClientMessageSetProjectTrust) isClientMessage() {}
 
 func (ClientMessageSetProjectSandbox) isClientMessage() {}
 
+func (ClientMessageSetProjectArchitecture) isClientMessage() {}
+
 func (ClientMessageSetProjectNotifications) isClientMessage() {}
 
 func (ClientMessageSetProjectSkill) isClientMessage() {}
@@ -2787,12 +2950,6 @@ func (u *ClientMessage) UnmarshalJSON(data []byte) error {
 		u.Value = value
 	case "\"deleteSession\"":
 		var value ClientMessageDeleteSession
-		if err := json.Unmarshal(data, &value); err != nil {
-			return err
-		}
-		u.Value = value
-	case "\"forkSession\"":
-		var value ClientMessageForkSession
 		if err := json.Unmarshal(data, &value); err != nil {
 			return err
 		}
@@ -3037,6 +3194,12 @@ func (u *ClientMessage) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
+	case "\"setProjectArchitecture\"":
+		var value ClientMessageSetProjectArchitecture
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
 	case "\"setProjectNotifications\"":
 		var value ClientMessageSetProjectNotifications
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -3144,7 +3307,6 @@ type ClientMessageMapper[R any] interface {
 	CreateSession(ClientMessageCreateSession) R
 	RenameSession(ClientMessageRenameSession) R
 	DeleteSession(ClientMessageDeleteSession) R
-	ForkSession(ClientMessageForkSession) R
 	PinEvent(ClientMessagePinEvent) R
 	UnpinEvent(ClientMessageUnpinEvent) R
 	ClearQueue(ClientMessageClearQueue) R
@@ -3185,6 +3347,7 @@ type ClientMessageMapper[R any] interface {
 	RemoveProjectAllowed(ClientMessageRemoveProjectAllowed) R
 	SetProjectTrust(ClientMessageSetProjectTrust) R
 	SetProjectSandbox(ClientMessageSetProjectSandbox) R
+	SetProjectArchitecture(ClientMessageSetProjectArchitecture) R
 	SetProjectNotifications(ClientMessageSetProjectNotifications) R
 	SetProjectSkill(ClientMessageSetProjectSkill) R
 	AddProjectSchedule(ClientMessageAddProjectSchedule) R
@@ -3212,8 +3375,6 @@ func MapClientMessage[R any](u ClientMessage, m ClientMessageMapper[R]) R {
 		return m.RenameSession(value)
 	case ClientMessageDeleteSession:
 		return m.DeleteSession(value)
-	case ClientMessageForkSession:
-		return m.ForkSession(value)
 	case ClientMessagePinEvent:
 		return m.PinEvent(value)
 	case ClientMessageUnpinEvent:
@@ -3294,6 +3455,8 @@ func MapClientMessage[R any](u ClientMessage, m ClientMessageMapper[R]) R {
 		return m.SetProjectTrust(value)
 	case ClientMessageSetProjectSandbox:
 		return m.SetProjectSandbox(value)
+	case ClientMessageSetProjectArchitecture:
+		return m.SetProjectArchitecture(value)
 	case ClientMessageSetProjectNotifications:
 		return m.SetProjectNotifications(value)
 	case ClientMessageSetProjectSkill:
@@ -3449,43 +3612,6 @@ func (v ClientMessageDeleteSession) MarshalJSON() ([]byte, error) {
 		Key string `json:"type"`
 		plain
 	}{"deleteSession", p})
-}
-
-type ClientMessageForkSession struct {
-	Keep      int    `json:"keep"`
-	SessionID string `json:"sessionId"`
-	Text      string `json:"text"`
-}
-
-func (v ClientMessageForkSession) MarshalJSON() ([]byte, error) {
-	type plain ClientMessageForkSession
-	p := plain(v)
-	return json.Marshal(struct {
-		Key string `json:"type"`
-		plain
-	}{"forkSession", p})
-}
-
-func (v *ClientMessageForkSession) UnmarshalJSON(data []byte) error {
-	type plain ClientMessageForkSession
-	p := plain{}
-	if err := json.Unmarshal(data, &p); err != nil {
-		return err
-	}
-	*v = ClientMessageForkSession(p)
-	return v.Normalize()
-}
-
-// Normalize trims and checks what the app sent, as its schema does.
-func (v *ClientMessageForkSession) Normalize() error {
-	if v.Keep < 0 {
-		return fmt.Errorf("%s: at least 0", "keep")
-	}
-	v.Text = strings.TrimSpace(v.Text)
-	if utf8.RuneCountInString(v.Text) < 1 {
-		return fmt.Errorf("%s: must not be empty", "text")
-	}
-	return nil
 }
 
 type ClientMessagePinEvent struct {
@@ -4491,6 +4617,20 @@ func (v ClientMessageSetProjectSandbox) MarshalJSON() ([]byte, error) {
 		Key string `json:"type"`
 		plain
 	}{"setProjectSandbox", p})
+}
+
+type ClientMessageSetProjectArchitecture struct {
+	On        bool   `json:"on"`
+	ProjectID string `json:"projectId"`
+}
+
+func (v ClientMessageSetProjectArchitecture) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageSetProjectArchitecture
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"setProjectArchitecture", p})
 }
 
 type ClientMessageSetProjectNotifications struct {

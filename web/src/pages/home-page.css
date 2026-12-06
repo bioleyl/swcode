@@ -1,5 +1,41 @@
 :host {
   display: block;
+  height: 100%;
+}
+
+/* The page, and the session's side panel beside it: the panel's own room stays as wide as a session's. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  height: 100%;
+}
+
+.column {
+  min-width: 0;
+}
+
+.panel-slot {
+  display: flex;
+  min-height: 0;
+}
+
+.panel-slot sc-side-panel {
+  flex: 1;
+  min-width: 0;
+}
+
+/* In the drawer the panel has its own room already: no second edge, no second padding. */
+.panel-drawer sc-side-panel {
+  padding: 0;
+  border-left: 0;
+}
+
+:host([panel-closed]) .layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:host([panel-closed]) .panel-slot {
+  display: none;
 }
 
 /* The project, and a new one beside it, its button on the field's control line. */
@@ -37,4 +73,15 @@ jl-alert {
 
 [hidden] {
   display: none;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The panel is in the drawer here; the page's button opens it. */
+  .panel-slot {
+    display: none;
+  }
 }

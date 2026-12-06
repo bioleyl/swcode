@@ -30,6 +30,7 @@ import {
   GitBranch,
   Globe,
   Image,
+  Info,
   Keyboard,
   KeyRound,
   Laptop,
@@ -56,7 +57,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
-  Split,
   Square,
   SquarePen,
   Sun,
@@ -67,6 +67,7 @@ import {
 } from 'lucide';
 
 import type { IconNode } from 'lucide';
+import type { IconName } from '../types/icons.types';
 
 // The pace of jlib's own spinner (`jl-spinner`), slower for people who ask for less motion.
 const TURN_SECONDS = { calm: 1.6, usual: 0.7 } as const;
@@ -128,6 +129,8 @@ const ICONS = {
   'git-branch': GitBranch,
   globe: Globe,
   image: Image,
+  // Where a session's git and project stand, as the header's info button opens.
+  info: Info,
   'key-round': KeyRound,
   keyboard: Keyboard,
   laptop: Laptop,
@@ -156,7 +159,6 @@ const ICONS = {
   shield: ShieldCheck,
   'sliders-horizontal': SlidersHorizontal,
   smartphone: Smartphone,
-  split: Split,
   'square-pen': SquarePen,
   stop: Square,
   sun: Sun,
@@ -164,9 +166,7 @@ const ICONS = {
   trash: Trash2,
   workflow: Workflow,
   x: X,
-} satisfies Record<string, IconNode>;
-
-export type IconName = keyof typeof ICONS;
+} satisfies Record<IconName, IconNode>;
 
 // jlib's components draw icons by name: its usual ones, then swcode's own (`shield`, `stop`, `panel-open`…), which
 // take the names they share (`loader`, which turns here).
