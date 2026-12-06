@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	daemonapp "swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/cli"
 	"swcode/daemon/config"
 	"swcode/daemon/local"
@@ -117,15 +117,15 @@ func (d *daemon) attach() (*daemonRun, bool, error) {
 	if err != nil {
 		return nil, false, nil
 	}
-	token, err := daemonapp.AccessToken(settings.DataDir, settings.Token)
-	control := daemonapp.ControlURL(settings.Host, settings.Port)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
+	control := access.ControlURL(settings.Host, settings.Port)
 	if err != nil || !local.IsUp(control) {
 		return nil, false, nil
 	}
 	if !local.Accepts(control, token) {
 		return nil, false, fmt.Errorf(portTaken, settings.Port)
 	}
-	link, err := url.Parse(daemonapp.LocalURL(settings.Host, settings.Port) + "/?" + protocol.TokenParam + "=" + url.QueryEscape(token))
+	link, err := url.Parse(access.LocalURL(settings.Host, settings.Port) + "/?" + protocol.TokenParam + "=" + url.QueryEscape(token))
 	if err != nil {
 		return nil, false, nil
 	}

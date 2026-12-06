@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/config"
 )
 
@@ -69,7 +69,7 @@ func ServiceInstalled(place Place) bool {
 
 // ServiceInstall writes the systemd user unit, starts it, and has it start again when the person logs in.
 func ServiceInstall(settings config.Config, place Place) int {
-	if IsUp(app.ControlURL(settings.Host, settings.Port)) && Stop(settings, place) != 0 {
+	if IsUp(access.ControlURL(settings.Host, settings.Port)) && Stop(settings, place) != 0 {
 		return failed
 	}
 	executable, err := os.Executable()

@@ -17,7 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/fakellama"
 	"swcode/daemon/pairing"
 	"swcode/daemon/protocol"
@@ -519,11 +519,11 @@ func TestTheStatusNamesTheNetworkAddressesAsTheyAreNow(t *testing.T) {
 	connected := false
 	test := Start(t, Options{
 		Settings: map[string]string{"SWCODE_HOST": "0.0.0.0", "SWCODE_PORT": "4500"},
-		Interfaces: func() []app.Interface {
+		Interfaces: func() []access.Interface {
 			if !connected {
 				return nil
 			}
-			return []app.Interface{{Name: "Wi-Fi", Addresses: []app.InterfaceAddress{{Address: "192.168.1.121", IPv4: true}}}}
+			return []access.Interface{{Name: "Wi-Fi", Addresses: []access.InterfaceAddress{{Address: "192.168.1.121", IPv4: true}}}}
 		},
 	})
 	linksNow := func() any {

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"swcode"
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/config"
 )
 
@@ -107,7 +107,7 @@ func Install(environment map[string]string, place Place) int {
 		return failed
 	}
 	if place.WSLDistro != "" {
-		installForWindows(place.WSLDistro, target, settings.Port, app.ListensOnNetwork(settings.Host))
+		installForWindows(place.WSLDistro, target, settings.Port, access.ListensOnNetwork(settings.Host))
 	}
 	found := ""
 	if !onPath(filepath.Dir(target)) {

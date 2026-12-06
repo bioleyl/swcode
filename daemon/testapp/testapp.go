@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"swcode/daemon/access"
 	"swcode/daemon/app"
 	"swcode/daemon/browser"
 	"swcode/daemon/config"
@@ -57,7 +58,7 @@ type Options struct {
 	MaxSteps    int
 	Environment map[string]string
 	// Interfaces are this computer's network interfaces, as they are when asked: its own otherwise.
-	Interfaces func() []app.Interface
+	Interfaces func() []access.Interface
 	// Home is this computer's home folder, where the person's skills are (~/.agents/skills): an empty one of its own
 	// otherwise, so the model's prompts are only what the test sets up.
 	Home string

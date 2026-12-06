@@ -173,18 +173,18 @@ func readyOut(mode cli.Mode, log io.Writer) io.Writer {
 
 // announce says the daemon is ready: in the terminal, else in the log; the desktop window is told its link.
 func announce(settings config.Config, options Options, daemon *app.App, log io.Writer) {
-	access := "/?" + protocol.TokenParam + "=" + daemon.Token
+	linkSuffix := "/?" + protocol.TokenParam + "=" + daemon.Token
 	address := settings.PublicURL
 	if address == "" {
-		address = app.LocalURL(settings.Host, settings.Port)
+		address = daemon.LocalURL()
 	}
 	network := ""
 	for _, link := range daemon.NetworkURLs() {
-		network += "\n  On the network:  " + link + access
+		network += "\n  On the network:  " + link + linkSuffix
 	}
-	ready := fmt.Sprintf("\n  swcode is ready: %s%s%s\n", address, access, network)
+	ready := fmt.Sprintf("\n  swcode is ready: %s%s%s\n", address, linkSuffix, network)
 	daemon.Logger().Info(fmt.Sprintf("Working in %s, with llm-server at %s", settings.Workspace, settings.LlamaURL))
-	link := app.LocalURL(settings.Host, settings.Port) + access
+	link := daemon.LocalURL() + linkSuffix
 	fmt.Fprintln(readyOut(options.Mode, log), ready)
 	if options.Ready != nil {
 		options.Ready(link)

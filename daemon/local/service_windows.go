@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/config"
 )
 
@@ -23,7 +23,7 @@ func ServiceInstalled(Place) bool {
 
 // ServiceInstall registers the task that runs the daemon when the person logs in, and starts it now.
 func ServiceInstall(settings config.Config, place Place) int {
-	if IsUp(app.ControlURL(settings.Host, settings.Port)) && Stop(settings, place) != 0 {
+	if IsUp(access.ControlURL(settings.Host, settings.Port)) && Stop(settings, place) != 0 {
 		return failed
 	}
 	executable, err := os.Executable()
@@ -60,7 +60,7 @@ func ServiceUninstall(settings config.Config, place Place) int {
 		fmt.Println("swcode is not installed as a service.")
 		return 0
 	}
-	if IsUp(app.ControlURL(settings.Host, settings.Port)) {
+	if IsUp(access.ControlURL(settings.Host, settings.Port)) {
 		Stop(settings, place)
 	}
 	Run(PowerShell("Stop-ScheduledTask -TaskName " + PowerShellString(serviceName) + " -ErrorAction SilentlyContinue"))

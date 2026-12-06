@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/config"
 	"swcode/daemon/protocol"
 )
@@ -27,13 +27,13 @@ func LogFileOf(settings config.Config) string {
 
 // linkOf is the link that opens the app: it carries the access token, which the app then keeps.
 func linkOf(settings config.Config) (string, error) {
-	token, err := app.AccessToken(settings.DataDir, settings.Token)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
 	if err != nil {
 		return "", err
 	}
 	address := settings.PublicURL
 	if address == "" {
-		address = app.LocalURL(settings.Host, settings.Port)
+		address = access.LocalURL(settings.Host, settings.Port)
 	}
 	return address + "/?" + protocol.TokenParam + "=" + token, nil
 }
@@ -65,7 +65,7 @@ func startDaemon(place Place) bool {
 // Open opens the app in the browser. The daemon starts in the background first when it does not answer, so opening
 // it again only opens the browser, and it keeps running with no browser open.
 func Open(settings config.Config, place Place) int {
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	running := IsUp(control)
 	if !running && !(startDaemon(place) && WaitFor(func() bool { return IsUp(control) }, startLimit)) {
 		fmt.Fprintf(os.Stderr, "swcode did not start: its log is %s.\n", LogFileOf(settings))
@@ -90,7 +90,7 @@ func Open(settings config.Config, place Place) int {
 // Start runs the daemon without a service: swcode start. When swcode is installed as a service, it starts that
 // instead, so that one daemon only ever listens.
 func Start(settings config.Config, place Place) int {
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	if IsUp(control) {
 		fmt.Println("swcode is already running.")
 		return 0
@@ -106,7 +106,7 @@ func Start(settings config.Config, place Place) int {
 // RestartAfterUpdate starts the daemon that ran on the version just put in place: the one running is stopped, then
 // started again. Nothing runs when none did.
 func RestartAfterUpdate(settings config.Config, place Place) int {
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	if !IsUp(control) {
 		fmt.Println("swcode was not running: start it with swcode start.")
 		return 0
@@ -130,12 +130,12 @@ func Stop(settings config.Config, place Place) int {
 		fmt.Println("swcode stopped.")
 		return 0
 	}
-	token, err := app.AccessToken(settings.DataDir, settings.Token)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return failed
 	}
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	answer := AskToStop(control, token)
 	fmt.Println(stopMessages[answer])
 	switch answer {

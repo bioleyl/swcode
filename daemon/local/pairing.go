@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/config"
 	"swcode/daemon/protocol"
 )
@@ -38,14 +38,14 @@ type said struct {
 
 // Expect asks this computer's daemon to wait for the app that shows number: the daemon must run.
 func Expect(settings config.Config, number string) (Expecting, error) {
-	token, err := app.AccessToken(settings.DataDir, settings.Token)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
 	if err != nil {
 		return Expecting{}, err
 	}
 	body, _ := json.Marshal(protocol.PairPendingRequest{Number: number})
 	ctx, cancel := context.WithTimeout(context.Background(), answerLimit)
 	defer cancel()
-	base := app.ControlURL(settings.Host, settings.Port)
+	base := access.ControlURL(settings.Host, settings.Port)
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+protocol.EndpointPairingPending, bytes.NewReader(body))
 	request.Header.Set("authorization", protocol.BearerPrefix+token)
 	request.Header.Set("content-type", "application/json")
@@ -66,7 +66,7 @@ func Expect(settings config.Config, number string) (Expecting, error) {
 	if json.Unmarshal(data, &pending) != nil {
 		return Expecting{}, errors.New(pairingRefused)
 	}
-	links := app.LANURLs(settings.Host, settings.Port, app.SystemInterfaces())
+	links := access.LANURLs(settings.Host, settings.Port, access.SystemInterfaces())
 	if settings.PublicURL != "" {
 		links = append([]string{settings.PublicURL}, links...)
 	}
@@ -88,7 +88,7 @@ func PairingText(expecting Expecting) string {
 // Pair makes the number an app shows wait on this computer's swcode: swcode pair <number>. The daemon starts in the
 // background when it does not run, since the app has to reach it.
 func Pair(settings config.Config, place Place, number string) int {
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	if !IsUp(control) && !(startDaemon(place) && WaitFor(func() bool { return IsUp(control) }, startLimit)) {
 		fmt.Fprintf(os.Stderr, "swcode did not start: its log is %s.\n", LogFileOf(settings))
 		return failed

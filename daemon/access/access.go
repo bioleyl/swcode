@@ -1,4 +1,6 @@
-package app
+// Package access is how this computer's commands and the desktop app reach a daemon and open it: its links on each
+// network, the token its settings give it, and the data folder only its person may read.
+package access
 
 import (
 	"crypto/rand"
@@ -160,10 +162,10 @@ func AccessToken(dataDir, token string) (string, error) {
 	return created, os.WriteFile(path, []byte(created), ownerOnly)
 }
 
-// keepPrivate makes the data folder the person's alone: it holds the sessions with all the agents read, the
+// KeepPrivate makes the data folder the person's alone: it holds the sessions with all the agents read, the
 // settings with their keys, and the log with the link that opens swcode. A folder made by an earlier version was
 // readable by every account of the machine.
-func keepPrivate(dataDir string) error {
+func KeepPrivate(dataDir string) error {
 	if err := os.MkdirAll(dataDir, ownerFolder); err != nil {
 		return err
 	}

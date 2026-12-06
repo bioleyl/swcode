@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"swcode/daemon/app"
+	"swcode/daemon/access"
 	"swcode/daemon/cli"
 	"swcode/daemon/config"
 	"swcode/daemon/headless"
@@ -21,12 +21,12 @@ func RunSession(settings config.Config, place Place, options cli.RunOptions) int
 		fmt.Fprintln(os.Stderr, err)
 		return failed
 	}
-	control := app.ControlURL(settings.Host, settings.Port)
+	control := access.ControlURL(settings.Host, settings.Port)
 	if !IsUp(control) && !(startDaemon(place) && WaitFor(func() bool { return IsUp(control) }, startLimit)) {
 		fmt.Fprintf(os.Stderr, "swcode did not start: its log is %s.\n", LogFileOf(settings))
 		return failed
 	}
-	token, err := app.AccessToken(settings.DataDir, settings.Token)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return failed

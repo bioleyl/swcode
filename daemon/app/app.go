@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"swcode"
+	"swcode/daemon/access"
 	"swcode/daemon/browser"
 	"swcode/daemon/catalog"
 	"swcode/daemon/checkpoints"
@@ -73,7 +74,7 @@ type Options struct {
 	ConnectHost func(protocol.HostRef) hosts.Host
 	// MaxSteps, when set, stands in for the setting (the tests give one).
 	MaxSteps   int
-	Interfaces func() []Interface
+	Interfaces func() []access.Interface
 	// OnStop is what POST /api/stop does: the daemon shuts down. Without it, the route is not there.
 	OnStop func()
 	// OnRestart is what PUT /api/settings does once the settings are saved: the daemon restarts. Without it, the
@@ -167,7 +168,7 @@ func (o *Options) fill() {
 		o.ConnectHost = hosts.RemoteHost
 	}
 	if o.Interfaces == nil {
-		o.Interfaces = SystemInterfaces
+		o.Interfaces = access.SystemInterfaces
 	}
 	if o.Home == "" {
 		o.Home, _ = os.UserHomeDir()
@@ -214,10 +215,10 @@ func browserSessions(options Options, found browser.Browser, settings config.Con
 // New puts a daemon together on its settings.
 func New(settings config.Config, options Options) (*App, error) {
 	options.fill()
-	if err := keepPrivate(settings.DataDir); err != nil {
+	if err := access.KeepPrivate(settings.DataDir); err != nil {
 		return nil, err
 	}
-	token, err := AccessToken(settings.DataDir, settings.Token)
+	token, err := access.AccessToken(settings.DataDir, settings.Token)
 	if err != nil {
 		return nil, err
 	}
@@ -422,5 +423,8 @@ func (a *App) Logger() *slog.Logger { return a.logger }
 // NetworkURLs is the links other machines open to reach this daemon, as its network is now: read each time, since a
 // daemon started at logon is up before the Wi-Fi is, and would say for good that it has no address but localhost.
 func (a *App) NetworkURLs() []string {
-	return LANURLs(a.config.Host, a.config.Port, a.options.Interfaces())
+	return access.LANURLs(a.config.Host, a.config.Port, a.options.Interfaces())
 }
+
+// LocalURL is the link on this computer itself: the desktop app opens it, and the log says it.
+func (a *App) LocalURL() string { return access.LocalURL(a.config.Host, a.config.Port) }
