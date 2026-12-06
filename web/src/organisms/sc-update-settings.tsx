@@ -1,11 +1,10 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlCard, JlFacts, JlLink, JlSwitch } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { INSTALLED_TEXTS, updateFacts, updateNote } from '../lib/update-view';
 import { ScMessage } from '../molecules/sc-message';
 import { checkNow, installUpdate, loadUpdate, setChecks } from '../services/updates';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-update-settings.css?inline';
 
 import type { Tone } from '@syware/jlib';

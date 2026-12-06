@@ -1,4 +1,4 @@
-import { hostLabel } from '../../../shared/hosts/host-key';
+import { hostLabel } from './host-key';
 
 import type { HostRef } from '../../../shared/protocol/project.schema';
 

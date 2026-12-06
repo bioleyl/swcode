@@ -1,7 +1,7 @@
 import { createElement, css } from '@jadis/core';
 import { JlKbd, JlSelect } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { watchTyping } from '../lib/typed-keys';
 import { LESSON_ORDER, LESSONS, toolsOf } from '../lib/vim-lessons';
 import {
@@ -16,7 +16,6 @@ import {
 } from '../lib/vim-round';
 import { noticeScreen, ScGameScreen } from '../molecules/sc-game-screen';
 import { bestOf, keepBest, keepLesson, lastLesson } from '../services/vim-progress';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-vim-game.css?inline';
 
 import type { SelectOption } from '@syware/jlib';

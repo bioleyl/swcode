@@ -1,5 +1,5 @@
-import { hostLabel } from '../../../shared/hosts/host-key';
 import { LOCAL_HOST } from '../../../shared/protocol/project.schema';
+import { hostLabel } from '../lib/host-key';
 import { daemon, daemonBus } from './daemon';
 
 import type { ClientMessage, ServerMessage } from '../../../shared/protocol/messages.schema';

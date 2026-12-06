@@ -1,14 +1,13 @@
 import { createElement, css } from '@jadis/core';
 import { confirmDialog, JlAlert, JlButton, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { RESTART_WARNING, restartsOnSave, SETTINGS_SAVED } from '../lib/settings-saved';
 import { sshHostDetail, sshHostsLine, sshHostsOf } from '../lib/ssh-hosts';
 import { daemonBus } from '../services/daemon';
 import { askHosts } from '../services/daemon-answers';
 import { refreshStatus } from '../services/daemon-status';
 import { confirmRestart, loadSettings, saveSettings } from '../services/settings';
-import { BASE_STYLES } from '../styles/shared';
 import { ScSshHostDialog } from './sc-ssh-host-dialog';
 import styles from './sc-ssh-hosts.css?inline';
 

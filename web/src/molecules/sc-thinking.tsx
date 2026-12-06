@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { keepingEnd } from '../lib/follow-end';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-thinking.css?inline';
 
 const STREAMING_LABEL = 'Thinking…';

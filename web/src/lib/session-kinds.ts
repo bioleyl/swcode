@@ -1,5 +1,5 @@
-import { hostLabel } from '../../../shared/hosts/host-key';
 import { folderName } from './format';
+import { hostLabel } from './host-key';
 import { placeText } from './hosts';
 import { projectFolderOf } from './project-groups';
 

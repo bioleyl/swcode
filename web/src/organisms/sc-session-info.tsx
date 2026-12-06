@@ -1,12 +1,11 @@
 import { css } from '@jadis/core';
 import { JlDialog } from '@syware/jlib';
 
-import { hostLabel } from '../../../shared/hosts/host-key';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { folderName } from '../lib/format';
 import { gitLine } from '../lib/git-state';
+import { hostLabel } from '../lib/host-key';
 import { placeText } from '../lib/hosts';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-session-info.css?inline';
 
 import type { Project } from '../../../shared/protocol/project.schema';

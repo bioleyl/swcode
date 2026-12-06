@@ -1,5 +1,5 @@
-import { hostKey, sameHost } from '../../../shared/hosts/host-key';
 import { folderName } from './format';
+import { hostKey, sameHost } from './host-key';
 
 import type { HostRef, Project } from '../../../shared/protocol/project.schema';
 import type { SessionSummary } from '../../../shared/protocol/session.schema';

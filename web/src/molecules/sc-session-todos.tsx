@@ -1,8 +1,7 @@
 import { css } from '@jadis/core';
 import { JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
-import { BASE_STYLES } from '../styles/shared';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import styles from './sc-session-todos.css?inline';
 
 import type { ProjectTodo } from '../../../shared/protocol/project.schema';

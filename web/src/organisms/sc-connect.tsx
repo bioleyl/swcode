@@ -2,7 +2,7 @@ import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlCopyButton, JlField, JlInput } from '@syware/jlib';
 
 import { ScBrand } from '../atoms/sc-brand';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { newPairNumber } from '../lib/pair-number';
 import { NO_ANSWER_HINT, nothingAnswersAt } from '../lib/pairing-view';
 import { DEFAULT_PORT, pairingOrigin } from '../lib/remote-computers';
@@ -10,7 +10,6 @@ import { keepToken } from '../services/access';
 import { connectTo } from '../services/browser-computers';
 import { daemonState } from '../services/daemon-status';
 import { answersAt, deviceName, waitForPairing } from '../services/pairing';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-connect.css?inline';
 
 const PAIR_COMMAND = 'swcode pair ';

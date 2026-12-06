@@ -2,7 +2,7 @@ import { createElement, css } from '@jadis/core';
 import { JlButton } from '@syware/jlib';
 
 import { ENDPOINTS } from '../../../shared/protocol/endpoints';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { activityLine } from '../lib/activity';
 import { keepingEnd } from '../lib/follow-end';
 import { folderName } from '../lib/format';
@@ -15,7 +15,6 @@ import { ScTerminalWait } from '../molecules/sc-terminal-wait';
 import { ScThinking } from '../molecules/sc-thinking';
 import { ScToolRow } from '../molecules/sc-tool-row';
 import { authorizedUrl } from '../services/access';
-import { BASE_STYLES } from '../styles/shared';
 import { ScCheckpointDiff } from './sc-checkpoint-diff';
 import styles from './sc-conversation.css?inline';
 

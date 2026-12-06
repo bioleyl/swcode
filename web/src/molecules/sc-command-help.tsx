@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlDialog, JlIcon, JlKbd } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { COMMAND_PREFIX, COMMANDS } from '../lib/commands';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-command-help.css?inline';
 
 import type { SkillSummary } from '../../../shared/protocol/skill.schema';

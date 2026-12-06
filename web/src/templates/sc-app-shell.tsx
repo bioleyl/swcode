@@ -11,7 +11,7 @@ import {
 } from '@syware/jlib';
 
 import { ScBrand } from '../atoms/sc-brand';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';
 import { removalConsequence, sessionInProject, sessionsInProject } from '../lib/project-groups';
@@ -55,15 +55,13 @@ import { offerSwcodeBase, readSwcodeBase } from '../services/swcode-base';
 import { offerUpdate } from '../services/update-offer';
 import { offersUpdates } from '../services/updates';
 import { setWorkMode, workMode, workModeBus } from '../services/work-mode';
-import { BASE_STYLES } from '../styles/shared';
 import { ROUTES } from './routes';
 import styles from './sc-app-shell.css?inline';
 
 import type { ActiveRoute } from '@jadis/core';
 import type { PaletteCommand, TabBarItem } from '@syware/jlib';
-import type { Project } from '../../../shared/protocol/project.schema';
-import type { SessionKind } from '../../../shared/protocol/session.schema';
 import type { SettingsTopic } from '../lib/settings-topics';
+import type { Project, SessionKind } from '../types/app-shell.types';
 import type { DaemonState } from '../types/daemon.types';
 import type { PaletteTarget, PaletteTargetMap } from '../types/palette.types';
 import type { RouteName } from './routes';

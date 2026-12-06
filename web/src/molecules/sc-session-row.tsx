@@ -1,12 +1,11 @@
 import { css } from '@jadis/core';
 import { JlBadge, JlButton, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { ago } from '../lib/format';
 import { sessionHost } from '../lib/session-kinds';
 import { canDeleteSession, deleteHintOf, liveStatus, SESSION_STATUS_LOOKS } from '../lib/session-status';
 import { hrefOf, sessionPath } from '../services/navigation';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-session-row.css?inline';
 
 import type { SessionSummary } from '../../../shared/protocol/session.schema';

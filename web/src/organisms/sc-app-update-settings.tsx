@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { appUpdateNote } from '../lib/app-update';
 import { checkAppUpdate } from '../services/app-update';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-app-update-settings.css?inline';
 
 /**

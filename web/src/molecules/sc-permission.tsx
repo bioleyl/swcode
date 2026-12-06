@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlButton, JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { projectGrantLabel, sessionGrantLabel, toolLabel } from '../lib/tool-labels';
-import { BASE_STYLES } from '../styles/shared';
 import { ScDiff } from './sc-diff';
 import styles from './sc-permission.css?inline';
 

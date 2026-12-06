@@ -1,7 +1,6 @@
 import { css } from '@jadis/core';
 
-import { ScElement } from '../base/sc-element';
-import { BASE_STYLES } from '../styles/shared';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import styles from './sc-diff.css?inline';
 
 import type { DiffLine } from '../../../shared/protocol/session.schema';

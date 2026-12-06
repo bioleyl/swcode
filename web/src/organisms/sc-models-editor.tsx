@@ -1,7 +1,7 @@
 import { createElement, css } from '@jadis/core';
 import { confirmDialog, JlAlert, JlBadge, JlButton, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import {
   presetUsing,
   sourceDescription,
@@ -12,7 +12,6 @@ import {
 } from '../lib/model-settings';
 import { presetDescription } from '../lib/presets';
 import { loadModels, saveModels } from '../services/models';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-models-editor.css?inline';
 import { ScPresetDialog } from './sc-preset-dialog';
 import { ScSourceDialog } from './sc-source-dialog';

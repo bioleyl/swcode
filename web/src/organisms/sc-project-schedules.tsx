@@ -2,7 +2,7 @@ import { createElement, css } from '@jadis/core';
 import { JlButton, JlCard, JlField, JlInput, JlLink, JlListItem, JlSelect, JlSwitch } from '@syware/jlib';
 
 import { MAX_SCHEDULE_PROMPT } from '../../../shared/protocol/project.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import {
   DEFAULT_EVERY,
   DEFAULT_TIME,
@@ -15,7 +15,6 @@ import {
 } from '../lib/schedules';
 import { hrefOf, sessionPath } from '../services/navigation';
 import { addProjectSchedule, removeProjectSchedule, setProjectScheduleOn } from '../services/project-schedules';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-project-schedules.css?inline';
 
 import type { Project, ProjectSchedule, ScheduleEvery } from '../../../shared/protocol/project.schema';

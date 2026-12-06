@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlButton, JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { childPath } from '../lib/folders';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-folder-browser.css?inline';
 
 import type { FolderView } from '../types/project.types';

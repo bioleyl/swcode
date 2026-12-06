@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { inAndroidApp } from '../services/native-app';
 import { backCamera, qrReader } from '../services/qr-scan';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-qr-scanner.css?inline';
 
 import type { CodeDetector } from '../types/qr-scan.types';

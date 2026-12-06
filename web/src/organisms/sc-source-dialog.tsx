@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog, JlField, JlInput } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { newId } from '../lib/model-settings';
 import { modelsAt } from '../services/settings';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-source-dialog.css?inline';
 
 import type { LlmSource } from '../../../shared/protocol/models.schema';

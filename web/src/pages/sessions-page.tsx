@@ -2,12 +2,11 @@ import { createElement, css } from '@jadis/core';
 import { JlButton, JlEmpty, JlPage } from '@syware/jlib';
 
 import { SESSION_STATUSES } from '../../../shared/protocol/session.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { liveStatus } from '../lib/session-status';
 import { ScSessionRow } from '../molecules/sc-session-row';
 import { hrefOf, NEW_SESSION_PATH } from '../services/navigation';
 import { allSessions, sessionListBus } from '../services/session-list';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sessions-page.css?inline';
 
 import type { SessionStatus, SessionSummary } from '../../../shared/protocol/session.schema';

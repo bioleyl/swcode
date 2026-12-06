@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlBadge, JlDrawer, JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { AGENT_STATE_LOOKS } from '../lib/agents';
 import { toolLabel } from '../lib/tool-labels';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-agent-details.css?inline';
 
 import type { AgentView, SubagentLine } from '../types/conversation.types';

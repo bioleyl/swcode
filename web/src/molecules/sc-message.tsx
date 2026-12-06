@@ -1,11 +1,10 @@
 import { createElement, css } from '@jadis/core';
 import { JlButton } from '@syware/jlib';
 
-import { oneOf, ScElement } from '../base/sc-element';
+import { BASE_STYLES, oneOf, ScElement } from '../base/sc-element';
 import { copyText } from '../lib/clipboard';
 import { tokensOf } from '../lib/highlight';
 import { blockKey, blocksOf, sameBlocks } from '../lib/markdown';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-message.css?inline';
 
 import type { Token } from '../types/highlight.types';

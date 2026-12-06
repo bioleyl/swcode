@@ -22,7 +22,7 @@ import {
   MAX_WORKFLOW_ROLE,
   MAX_WORKFLOW_STEP_NAME,
 } from '../../../shared/protocol/workflow.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { draftOf, emptyWorkflow, flowOf, graphProblem, RUN_STATUS } from '../lib/workflow-view';
 import { daemonBus } from '../services/daemon';
 import { hrefOf, NEW_WORKFLOW, navigate, sessionPath, WORKFLOWS_PATH, workflowPath } from '../services/navigation';
@@ -39,7 +39,6 @@ import {
   workflows,
   workflowsBus,
 } from '../services/workflows';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './workflows-page.css?inline';
 
 import type { FlowAddRequest, FlowGraph, SelectOption, Tone } from '@syware/jlib';

@@ -1,10 +1,10 @@
 import { createElement, css } from '@jadis/core';
 import { JlAlert, JlButton, JlCard, JlDrawer, JlField, JlPage, JlSelect } from '@syware/jlib';
 
-import { hostLabel } from '../../../shared/hosts/host-key';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { NEW_DRAFT_PLACES } from '../lib/drafts';
 import { folderName } from '../lib/format';
+import { hostLabel } from '../lib/host-key';
 import { appDefaults, CONCISE_AT_FIRST, startingChoices } from '../lib/new-session';
 import { presetOf, presetStatusOf } from '../lib/presets';
 import { preferredProject } from '../lib/project-groups';
@@ -27,7 +27,6 @@ import { foundSkills, projectSkillsBus, readProjectSkills } from '../services/pr
 import { allSessions, sessionListBus } from '../services/session-list';
 import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../services/side-panel';
 import { workflowsBus, workflowsFor } from '../services/workflows';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './home-page.css?inline';
 
 import type { SelectOption } from '@syware/jlib';

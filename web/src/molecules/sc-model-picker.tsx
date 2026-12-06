@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlSelect } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { modelName } from '../lib/model-name';
 import { modelsAt } from '../services/settings';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-model-picker.css?inline';
 
 import type { SelectOption } from '@syware/jlib';

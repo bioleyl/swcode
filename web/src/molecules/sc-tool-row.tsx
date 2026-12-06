@@ -1,12 +1,11 @@
 import { css } from '@jadis/core';
 import { JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { lastLines } from '../lib/format';
 import { toolLabel } from '../lib/tool-labels';
 import { toolMeta } from '../lib/tool-meta';
 import { authorizedUrl } from '../services/access';
-import { BASE_STYLES } from '../styles/shared';
 import { ScDiff } from './sc-diff';
 import { ScPlanSteps } from './sc-plan-steps';
 import styles from './sc-tool-row.css?inline';

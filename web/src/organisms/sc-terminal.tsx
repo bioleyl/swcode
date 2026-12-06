@@ -2,8 +2,7 @@ import { css } from '@jadis/core';
 import { JlButton, JlDialog, toast } from '@syware/jlib';
 import xtermStyles from '@xterm/xterm/css/xterm.css?inline';
 
-import { ScElement } from '../base/sc-element';
-import { BASE_STYLES } from '../styles/shared';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import styles from './sc-terminal.css?inline';
 
 import type { FitAddon } from '@xterm/addon-fit';

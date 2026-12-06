@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlCard, JlSwitch } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { setProjectTrust } from '../services/project-list';
 import { readSandbox, setProjectSandbox } from '../services/sandbox';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-project-sandbox.css?inline';
 
 import type { Project, SandboxView } from '../../../shared/protocol/project.schema';

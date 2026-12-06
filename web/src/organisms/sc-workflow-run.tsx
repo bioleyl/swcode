@@ -1,11 +1,10 @@
 import { createElement, css } from '@jadis/core';
 import { JlBadge, JlButton, JlCard, JlFlow, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { flowOf, RUN_STATUS, STEP_STATUS } from '../lib/workflow-view';
 import { hrefOf, sessionPath } from '../services/navigation';
 import { isRunning, runOf, stopWorkflowRun, workflowOf, workflowsBus } from '../services/workflows';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-workflow-run.css?inline';
 
 import type { WorkflowRun } from '../../../shared/protocol/workflow.schema';

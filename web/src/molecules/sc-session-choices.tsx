@@ -2,12 +2,11 @@ import { css } from '@jadis/core';
 import { JlField, JlLink, JlRadioGroup, JlSegmented, JlSelect, JlSwitch } from '@syware/jlib';
 
 import { PERMISSION_MODES } from '../../../shared/protocol/choices.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { MODE_LABELS } from '../lib/mode-labels';
 import { NO_PRESETS, presetDescription, presetOf } from '../lib/presets';
 import { thinkingModesOf, thinkingOffered } from '../lib/thinking-levels';
 import { hrefOf, settingsPath } from '../services/navigation';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-session-choices.css?inline';
 
 import type { RadioOption, SegmentedOption } from '@syware/jlib';

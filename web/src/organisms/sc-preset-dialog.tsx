@@ -1,7 +1,7 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog, JlField, JlInput, JlSelect, JlSwitch, JlTextarea } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { newId } from '../lib/model-settings';
 import {
   contextText,
@@ -19,7 +19,6 @@ import {
   thinkingText,
 } from '../lib/thinking-levels';
 import { ScModelPicker } from '../molecules/sc-model-picker';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-preset-dialog.css?inline';
 
 import type { ModelRef, ModelSettings, ModelThinking, Preset } from '../../../shared/protocol/models.schema';

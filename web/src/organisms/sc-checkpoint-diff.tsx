@@ -1,9 +1,8 @@
 import { createElement, css } from '@jadis/core';
 import { JlDialog } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { ScDiff } from '../molecules/sc-diff';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-checkpoint-diff.css?inline';
 
 import type { DiffDisplay } from '../../../shared/protocol/session.schema';

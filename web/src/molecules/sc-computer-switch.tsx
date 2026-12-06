@@ -2,12 +2,12 @@ import { css } from '@jadis/core';
 import { JlIcon, JlSelect, toast } from '@syware/jlib';
 
 import { THIS_COMPUTER } from '../../../shared/protocol/desktop.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { applyComputerColor } from '../services/computer-color';
 import { askComputers, onComputersAnswer } from '../services/computers';
 import { inDesktopApp } from '../services/desktop';
 import { navigate, settingsPath } from '../services/navigation';
-import { BASE_STYLES, PILL_SELECT_STYLES } from '../styles/shared';
+import { PILL_SELECT_STYLES } from '../styles/shared';
 import styles from './sc-computer-switch.css?inline';
 
 import type { SelectOption } from '@syware/jlib';

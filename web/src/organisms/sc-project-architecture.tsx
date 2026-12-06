@@ -1,9 +1,8 @@
 import { createElement, css } from '@jadis/core';
 import { JlAlert, JlButton, JlCard, JlField, JlLoadState, JlSwitch, JlTextarea, toast } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { chooseArchitecture, readArchitecture } from '../services/project-architecture';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-project-architecture.css?inline';
 
 import type { JlSwitch as Switch } from '@syware/jlib';

@@ -16,7 +16,7 @@ import {
 
 import { COMPUTER_COLORS, ComputerColorSchema, THIS_COMPUTER } from '../../../shared/protocol/desktop.schema';
 import { PAIR_NUMBER_DIGITS } from '../../../shared/protocol/pairing.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { newPairNumber } from '../lib/pair-number';
 import {
   LOCAL_ONLY_HEADING,
@@ -49,7 +49,6 @@ import {
 } from '../services/pairing';
 import { pushState, turnPushOff, turnPushOn } from '../services/push';
 import { canScan } from '../services/qr-scan';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-computers.css?inline';
 
 import type { MenuItem, SelectOption, Tone } from '@syware/jlib';

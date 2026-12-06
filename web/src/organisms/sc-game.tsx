@@ -1,12 +1,11 @@
 import { createElement, css } from '@jadis/core';
 import { JlButton, JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { FIELD, isGameKey, isRunning, newGame, pauseGame, startGame, steeringOf, stepGame } from '../lib/game';
 import { drawGame, paletteOf } from '../lib/game-draw';
 import { noticeScreen, ScGameScreen } from '../molecules/sc-game-screen';
 import { bestScore, keepScore } from '../services/game-score';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-game.css?inline';
 
 import type { GameNotice, GamePalette, GamePhase, GameScreen, GameState, Point } from '../types/game.types';

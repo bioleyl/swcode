@@ -16,7 +16,7 @@ import {
 } from '@syware/jlib';
 
 import { MAX_AFTER_EDIT, MAX_TODO_TEXT } from '../../../shared/protocol/project.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { placeText } from '../lib/hosts';
 import { appDefaults } from '../lib/new-session';
 import { presetOf } from '../lib/presets';
@@ -61,7 +61,6 @@ import {
 import { deleteSession } from '../services/session-delete';
 import { allSessions, findSession, sessionListBus } from '../services/session-list';
 import { installSwcodeBase, readSwcodeBase, removeSwcodeBase, swcodeBaseBus } from '../services/swcode-base';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './project-page.css?inline';
 
 import type { SessionDefaults } from '../../../shared/protocol/choices.schema';

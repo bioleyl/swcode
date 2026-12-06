@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog, JlField, JlInput } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { sshHostProblem } from '../lib/ssh-hosts';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-ssh-host-dialog.css?inline';
 
 import type { SshHost } from '../lib/ssh-hosts';

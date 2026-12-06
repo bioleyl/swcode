@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { completedSteps, planProgress, runningStep } from '../lib/plan';
 import { ScPlanSteps } from '../molecules/sc-plan-steps';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-plan.css?inline';
 
 import type { PlanStep } from '../../../shared/protocol/session.schema';

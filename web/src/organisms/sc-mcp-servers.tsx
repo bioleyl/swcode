@@ -1,10 +1,9 @@
 import { createElement, css } from '@jadis/core';
 import { JlAlert, JlBadge, JlButton, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { anyStarting, EXAMPLE_FILE, SERVER_STATES, serverLine } from '../lib/mcp-view';
 import { readServers, reloadServers } from '../services/mcp';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-mcp-servers.css?inline';
 
 import type { McpServer, McpStatus } from '../../../shared/protocol/settings.schema';

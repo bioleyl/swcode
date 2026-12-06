@@ -1,10 +1,9 @@
 import { css } from '@jadis/core';
 import { JlDialog, JlLoadState, JlTabPanel, JlTabs } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { GAME_ORDER, isGameId } from '../lib/arcade';
 import { keepGame, lastGame } from '../services/arcade-choice';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-arcade.css?inline';
 
 import type { SessionStatus } from '../../../shared/protocol/session.schema';

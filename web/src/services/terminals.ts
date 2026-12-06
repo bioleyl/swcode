@@ -1,6 +1,6 @@
 import { Bus } from '@jadis/core';
 
-import { sameHost } from '../../../shared/hosts/host-key';
+import { sameHost } from '../lib/host-key';
 import { daemonBus } from './daemon';
 
 import type { Terminal, TerminalState } from '../../../shared/protocol/messages.schema';

@@ -1,9 +1,8 @@
 import { css } from '@jadis/core';
 import { JlButton, JlIcon } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { ScMessage } from '../molecules/sc-message';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-peek.css?inline';
 
 import type { PeekState } from '../../../shared/protocol/messages.schema';

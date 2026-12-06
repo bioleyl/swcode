@@ -1,3 +1,7 @@
+import { BASE_STYLES } from '../styles/shared';
+
+export { BASE_STYLES };
+
 import { JlElement } from '@syware/jlib';
 
 /**

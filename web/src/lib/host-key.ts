@@ -1,4 +1,4 @@
-import type { HostRef } from '../protocol/project.schema.js';
+import type { HostRef } from '../../../shared/protocol/project.schema';
 
 type HostKind = HostRef['kind'];
 

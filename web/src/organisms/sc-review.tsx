@@ -2,10 +2,9 @@ import { createElement, css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog, JlEmpty, JlTextarea } from '@syware/jlib';
 
 import { MAX_COMMIT_MESSAGE } from '../../../shared/protocol/messages.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { canCommit, reviewDiffs, reviewSummary } from '../lib/review';
 import { ScDiff } from '../molecules/sc-diff';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-review.css?inline';
 
 import type { DiffDisplay, ToolDisplay } from '../../../shared/protocol/session.schema';

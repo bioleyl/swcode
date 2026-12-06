@@ -2,7 +2,7 @@ import { css } from '@jadis/core';
 import { JlSelect } from '@syware/jlib';
 
 import readme from '../../../README.md?raw';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import {
   focusOf,
   lettersOf,
@@ -17,7 +17,6 @@ import { makeLine, proseOf, wordModelOf } from '../lib/keyboard-words';
 import { watchTyping } from '../lib/typed-keys';
 import { noticeScreen, ScGameScreen } from '../molecules/sc-game-screen';
 import { keepProgress, storedProgress } from '../services/keyboard-progress';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-keyboard-game.css?inline';
 
 import type { SelectOption } from '@syware/jlib';

@@ -1,14 +1,13 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlButton, JlDialog, JlField, JlInput, JlSegmented, JlSelect } from '@syware/jlib';
 
-import { hostKey, hostLabel } from '../../../shared/hosts/host-key';
 import { LOCAL_HOST, NewFolderNameSchema } from '../../../shared/protocol/project.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { childPath } from '../lib/folders';
 import { folderName } from '../lib/format';
+import { hostKey, hostLabel } from '../lib/host-key';
 import { ScFolderBrowser } from '../molecules/sc-folder-browser';
 import { askCreateProject, askFolders, askHosts } from '../services/daemon-answers';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-project-dialog.css?inline';
 
 import type { SegmentedOption } from '@syware/jlib';

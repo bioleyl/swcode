@@ -2,9 +2,8 @@ import { css } from '@jadis/core';
 import { JlAlert, JlRadioGroup } from '@syware/jlib';
 
 import { STARTUP_MODES } from '../../../shared/protocol/startup.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { loadStartup, saveStartup } from '../services/startup';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-startup-settings.css?inline';
 
 import type { RadioOption, Tone } from '@syware/jlib';

@@ -2,7 +2,7 @@ import { css } from '@jadis/core';
 import { JlAlert, JlBadge, JlButton, JlDrawer, toast } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../shared/protocol/messages.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { agentsOf } from '../lib/agents';
 import { SESSION_COMMANDS } from '../lib/commands';
 import { contextText, speedLine } from '../lib/format';
@@ -45,7 +45,6 @@ import { sessionRevealBus, takeReveal } from '../services/session-reveal';
 import { sessionLeft, sessionShown } from '../services/session-stream';
 import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../services/side-panel';
 import { allTerminals, terminalKey, terminalListBus, terminalsIn } from '../services/terminals';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './session-page.css?inline';
 
 import type { ArchitectureView } from '../../../shared/protocol/architecture.schema';

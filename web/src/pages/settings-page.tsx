@@ -1,7 +1,7 @@
 import { createElement, css } from '@jadis/core';
 import { JlAlert, JlButton, JlField, JlInput, JlPage, JlSelect, JlTabPanel, JlTabs } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { SETTING_FIELDS, SETTING_SECTIONS } from '../lib/settings-fields';
 import { SETTINGS_SAVED } from '../lib/settings-saved';
 import {
@@ -31,7 +31,6 @@ import { hrefOf, settingsPath } from '../services/navigation';
 import { confirmRestart, loadSettings, saveSettings } from '../services/settings';
 import { loadStartup } from '../services/startup';
 import { offersUpdates } from '../services/updates';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './settings-page.css?inline';
 
 import type { SelectOption, Tone } from '@syware/jlib';

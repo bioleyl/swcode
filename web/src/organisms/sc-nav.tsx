@@ -3,7 +3,7 @@ import { JlButton, JlIcon, JlSearchButton, JlSegmented, JlSideNav, jlText, regis
 import { Laptop, PanelLeftClose, PanelLeftOpen, Server, Workflow } from 'lucide';
 
 import { ScBrand } from '../atoms/sc-brand';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { HOST_ICONS } from '../lib/hosts';
 import { groupByProject } from '../lib/project-groups';
 import { sessionsOf } from '../lib/session-kinds';
@@ -23,7 +23,6 @@ import {
   WORKFLOWS_PATH,
 } from '../services/navigation';
 import { currentTheme, toggleTheme } from '../services/theme';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-nav.css?inline';
 import rowStyles from './sc-nav-rows.css?inline';
 

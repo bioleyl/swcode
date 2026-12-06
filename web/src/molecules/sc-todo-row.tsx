@@ -2,8 +2,7 @@ import { css } from '@jadis/core';
 import { JlButton, JlCheckbox, JlInput, JlLink } from '@syware/jlib';
 
 import { MAX_TODO_TEXT } from '../../../shared/protocol/project.schema';
-import { ScElement } from '../base/sc-element';
-import { BASE_STYLES } from '../styles/shared';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import styles from './sc-todo-row.css?inline';
 
 import type { ProjectTodo } from '../../../shared/protocol/project.schema';

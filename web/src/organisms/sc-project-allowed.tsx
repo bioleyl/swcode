@@ -1,10 +1,9 @@
 import { createElement, css } from '@jadis/core';
 import { JlButton, JlCard, JlListItem } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { ALLOWED_RULE_LABELS, allowedRows } from '../lib/project-allowed';
 import { removeProjectAllowed } from '../services/project-list';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-project-allowed.css?inline';
 
 import type { Project } from '../../../shared/protocol/project.schema';

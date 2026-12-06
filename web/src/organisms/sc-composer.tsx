@@ -2,7 +2,7 @@ import { createElement, css } from '@jadis/core';
 import { JlButton, JlIcon, JlKbd, JlPopover, toast } from '@syware/jlib';
 
 import { MAX_PICTURES } from '../../../shared/protocol/picture.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import {
   COMMAND_PREFIX,
   COMMANDS,
@@ -23,7 +23,6 @@ import { ScSessionChoices } from '../molecules/sc-session-choices';
 import { canDictate, dictate } from '../services/dictation';
 import { draftOf, keepDraft } from '../services/drafts';
 import { presetChoices, presetsBus } from '../services/presets';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './sc-composer.css?inline';
 
 import type { PictureUpload } from '../../../shared/protocol/picture.schema';

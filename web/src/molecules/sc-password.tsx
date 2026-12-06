@@ -1,8 +1,7 @@
 import { css } from '@jadis/core';
 import { JlButton, JlIcon, JlInput } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
-import { BASE_STYLES } from '../styles/shared';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import styles from './sc-password.css?inline';
 
 /**

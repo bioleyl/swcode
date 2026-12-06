@@ -1,7 +1,7 @@
 import { css } from '@jadis/core';
 import { JlAlert, JlPage } from '@syware/jlib';
 
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { NEW_DRAFT_PLACES } from '../lib/drafts';
 import { CONCISE_AT_FIRST } from '../lib/new-session';
 import { presetOf, presetStatusOf } from '../lib/presets';
@@ -9,7 +9,6 @@ import { ScComposer } from '../organisms/sc-composer';
 import { daemon, daemonBus } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
 import { presetChoices, presetsBus } from '../services/presets';
-import { BASE_STYLES } from '../styles/shared';
 import styles from './new-chat-page.css?inline';
 
 import type { ThinkingMode } from '../../../shared/protocol/session.schema';

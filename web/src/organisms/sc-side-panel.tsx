@@ -2,11 +2,10 @@ import { createElement, css } from '@jadis/core';
 import { JlAccordionItem, JlBadge, JlButton, JlProgress } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../shared/protocol/messages.schema';
-import { ScElement } from '../base/sc-element';
+import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { agentLine } from '../lib/agents';
 import { daemonLine, hostOf } from '../lib/daemon-lines';
 import { tokens } from '../lib/format';
-import { BASE_STYLES } from '../styles/shared';
 import { ScAgentDetails } from './sc-agent-details';
 import styles from './sc-side-panel.css?inline';
 

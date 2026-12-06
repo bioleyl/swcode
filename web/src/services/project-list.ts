@@ -1,6 +1,6 @@
 import { Bus } from '@jadis/core';
 
-import { sameHost } from '../../../shared/hosts/host-key';
+import { sameHost } from '../lib/host-key';
 import { daemon, daemonBus } from './daemon';
 
 import type { AllowedRule, HostRef, Project } from '../../../shared/protocol/project.schema';
