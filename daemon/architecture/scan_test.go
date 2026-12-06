@@ -577,15 +577,6 @@ func TestFoldersThatChangeTogetherAreAProblem(t *testing.T) {
 	}
 }
 
-// TestTheScriptReaderNamesFunctionsAndNotBranches checks the pattern the JavaScript and TypeScript complexity reads by:
-// a branch stands where a name does, and is no function.
-func TestTheScriptReaderNamesFunctionsAndNotBranches(t *testing.T) {
-	functions := readScript("const f = (x) => {\n  if (x) { return 1; }\n  return 0;\n};\n")
-	if len(functions) != 1 || functions[0].Name != "f" || functions[0].Points != 1 {
-		t.Fatalf("read %+v", functions)
-	}
-}
-
 // mustRead is a file's text, for a test that writes it back changed.
 func mustRead(t *testing.T, path string) string {
 	t.Helper()

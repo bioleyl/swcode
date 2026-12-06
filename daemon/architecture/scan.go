@@ -3,7 +3,6 @@ package architecture
 import (
 	"context"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -397,28 +396,11 @@ func (s *scanState) removeTestSupport() map[string]bool {
 }
 
 // readFile is what a source file holds: what it imports, whether it is a way into the project, and what each of its
-// functions is. The grammar of the file's language reads every language the catalogue knows; the Go parser and the
-// script patterns read what a grammar could not, so a file is never left out of the structure.
+// functions is. Only a grammar reads a file: a language the catalogue has none for is counted by its files and lines,
+// and says nothing of what it reaches into or of its functions.
 func readFile(name, text string) (imports []string, entry bool, functions []functionRead) {
-	if imports, entry, functions, ok := readTree(name, text); ok {
-		return imports, entry, functions
-	}
-	if strings.HasSuffix(name, ".go") {
-		return readGo(name, text)
-	}
-	if scriptFile(name) {
-		return scriptImports(text), false, readScript(text)
-	}
-	return nil, false, nil
-}
-
-// scriptFile tells whether a file is JavaScript or TypeScript, which the script patterns read.
-func scriptFile(name string) bool {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx":
-		return true
-	}
-	return false
+	imports, entry, functions, _ = readTree(name, text)
+	return imports, entry, functions
 }
 
 // functionsToKeep is the functions the report reads, the most decisions first.
@@ -650,20 +632,6 @@ func withoutFolders(fileUses map[string][]string, folders map[string]bool) map[s
 		}
 	}
 	return kept
-}
-
-// scriptImport is a JavaScript or TypeScript import — from, import or require — of a path that starts in the
-// project. A path written as a word of code is not one.
-var scriptImport = regexp.MustCompile(`(?:from|import|require)\s*\(?\s*['"](\.{1,2}/[^'"]+)['"]`)
-
-// scriptImports are the paths a JavaScript or TypeScript file reaches into, read by the pattern above.
-func scriptImports(text string) []string {
-	found := scriptImport.FindAllStringSubmatch(text, -1)
-	paths := make([]string, 0, len(found))
-	for _, each := range found {
-		paths = append(paths, each[1])
-	}
-	return paths
 }
 
 // resolve is the folder an import names, from the folder of the file that makes it: empty when it names nothing of
