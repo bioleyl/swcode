@@ -212,55 +212,74 @@ func (s *Store) Snapshot(sessionID, turnID string) ([]Snapshot, error) {
 // Restore puts a turn's files back as they were before it, and deletes those it made.
 func (s *Store) Restore(ctx context.Context, host hosts.Host, sessionID, turnID, workspace string) ([]string, error) {
 	folder := filepath.Join(s.folder, sessionID, turnID)
-	data, err := os.ReadFile(filepath.Join(folder, manifestName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNoCheckpoint
-	}
+	manifest, err := readManifest(folder)
 	if err != nil {
 		return nil, err
 	}
-	var manifest Manifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, err
-	}
-	paths := host.Paths()
 	root, err := host.RealPath(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
+	point := restorePoint{host: host, paths: host.Paths(), root: root, workspace: workspace, folder: folder}
 	restored := []string{}
 	for _, file := range manifest.Files {
-		path := paths.Resolve(workspace, file.Path)
-		if path == workspace || !inside(paths, workspace, path) {
-			return restored, fmt.Errorf("%s is outside the workspace: not restored", file.Path)
-		}
-		real, err := host.RealPath(ctx, path)
-		if err != nil {
-			return restored, err
-		}
-		if real == root || !inside(paths, root, real) {
-			return restored, fmt.Errorf("%s leads outside the workspace through a link: not restored", file.Path)
-		}
-		if !file.Existed {
-			if err := host.RemoveFile(ctx, path); err != nil {
-				return restored, err
-			}
-			restored = append(restored, file.Path)
-			continue
-		}
-		if file.Stored == "" || filepath.Base(file.Stored) != file.Stored {
-			return restored, fmt.Errorf("%s has no copy to restore", file.Path)
-		}
-		data, err := os.ReadFile(filepath.Join(folder, file.Stored))
-		if err != nil {
-			return restored, err
-		}
-		if err := host.WriteFile(ctx, path, data); err != nil {
+		if err := point.restore(ctx, file); err != nil {
 			return restored, err
 		}
 		restored = append(restored, file.Path)
 	}
 	return restored, nil
+}
+
+// readManifest is what the turn's restore point kept, or ErrNoCheckpoint when it kept none.
+func readManifest(folder string) (Manifest, error) {
+	data, err := os.ReadFile(filepath.Join(folder, manifestName))
+	if errors.Is(err, os.ErrNotExist) {
+		return Manifest{}, ErrNoCheckpoint
+	}
+	if err != nil {
+		return Manifest{}, err
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return Manifest{}, err
+	}
+	return manifest, nil
+}
+
+// restorePoint is where a turn's files are kept, and the workspace they go back into.
+type restorePoint struct {
+	host      hosts.Host
+	paths     hosts.Paths
+	root      string
+	workspace string
+	folder    string
+}
+
+// restore puts one file back as it was, or removes it when the turn made it.
+func (p restorePoint) restore(ctx context.Context, file KeptFile) error {
+	path := p.paths.Resolve(p.workspace, file.Path)
+	if path == p.workspace || !inside(p.paths, p.workspace, path) {
+		return fmt.Errorf("%s is outside the workspace: not restored", file.Path)
+	}
+	real, err := p.host.RealPath(ctx, path)
+	if err != nil {
+		return err
+	}
+	if real == p.root || !inside(p.paths, p.root, real) {
+		return fmt.Errorf("%s leads outside the workspace through a link: not restored", file.Path)
+	}
+	if !file.Existed {
+		return p.host.RemoveFile(ctx, path)
+	}
+	if file.Stored == "" || filepath.Base(file.Stored) != file.Stored {
+		return fmt.Errorf("%s has no copy to restore", file.Path)
+	}
+	data, err := os.ReadFile(filepath.Join(p.folder, file.Stored))
+	if err != nil {
+		return err
+	}
+	return p.host.WriteFile(ctx, path, data)
 }
 
 // Remove deletes a session's restore points, with the session.
