@@ -416,6 +416,17 @@ func edgesProblem(edges []protocol.WorkflowEdge, stepOf map[string]protocol.Work
 
 // flowProblem reads how the edges leave each step: one from the Start, none from the End, and one edge per output.
 func flowProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge, stepOf map[string]protocol.WorkflowStep, finish protocol.WorkflowStep) string {
+	if problem := startEdgesProblem(edges, stepOf); problem != "" {
+		return problem
+	}
+	if outgoingCount(edges, finish.ID) > 0 {
+		return "The End goes nowhere."
+	}
+	return stepsFlowProblem(steps, edges)
+}
+
+// startEdgesProblem reads the Start's edges: exactly one.
+func startEdgesProblem(edges []protocol.WorkflowEdge, stepOf map[string]protocol.WorkflowStep) string {
 	startEdges := 0
 	for _, edge := range edges {
 		if stepOf[edge.From].Kind == protocol.WorkflowStepKindStart {
@@ -425,9 +436,11 @@ func flowProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge, s
 	if startEdges != 1 {
 		return "The Start leads to one step."
 	}
-	if outgoingCount(edges, finish.ID) > 0 {
-		return "The End goes nowhere."
-	}
+	return ""
+}
+
+// stepsFlowProblem reads the steps' edges: each goes on, and each output goes to one step.
+func stepsFlowProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) string {
 	outputs := outputsOf(steps)
 	for _, step := range steps {
 		if step.Kind == protocol.WorkflowStepKindStep && outgoingCount(edges, step.ID) == 0 {
