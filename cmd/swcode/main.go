@@ -112,46 +112,86 @@ func runUpdate(environment map[string]string) int {
 	return local.RestartAfterUpdate(loaded, place(environment))
 }
 
+// commandRun is what a command does, given what the command line parsed and the daemon's environment.
+type commandRun func(command cli.Command, environment map[string]string) int
+
+// commands are what each kind of command does.
+var commands = map[cli.Kind]commandRun{
+	cli.KindHelp:             helpCommand,
+	cli.KindVersion:          versionCommand,
+	cli.KindInstall:          installCommand,
+	cli.KindOpen:             openCommand,
+	cli.KindStart:            startCommand,
+	cli.KindStop:             stopCommand,
+	cli.KindServiceInstall:   serviceInstallCommand,
+	cli.KindServiceUninstall: serviceUninstallCommand,
+	cli.KindPair:             pairCommand,
+	cli.KindRun:              sessionCommand,
+	cli.KindUpdate:           updateCommand,
+	cli.KindServe:            runServe,
+}
+
 func run(command cli.Command) int {
-	environment := config.ProcessEnvironment()
-	switch command.Kind {
-	case cli.KindHelp:
-		if command.Problem != "" {
-			fmt.Fprintln(os.Stderr, command.Problem+"\n")
-		}
-		fmt.Println(cli.Usage(version.Build))
-		if command.Exit != 0 {
-			return command.Exit
-		}
-		if command.Problem != "" {
-			return failed
-		}
-		return 0
-	case cli.KindVersion:
-		fmt.Println(version.Build)
-		return 0
-	case cli.KindInstall:
-		return local.Install(environment, place(environment))
-	case cli.KindOpen:
-		return local.Open(settings(environment), place(environment))
-	case cli.KindStart:
-		return local.Start(settings(environment), place(environment))
-	case cli.KindStop:
-		return local.Stop(settings(environment), place(environment))
-	case cli.KindServiceInstall:
-		return local.ServiceInstall(settings(environment), place(environment))
-	case cli.KindServiceUninstall:
-		return local.ServiceUninstall(settings(environment), place(environment))
-	case cli.KindPair:
-		return local.Pair(settings(environment), place(environment), command.PairNumber)
-	case cli.KindRun:
-		return local.RunSession(settings(environment), place(environment), command.Run)
-	case cli.KindUpdate:
-		return runUpdate(environment)
-	case cli.KindServe:
-		return runServe(command, environment)
+	handler, known := commands[command.Kind]
+	if !known {
+		return failed
 	}
-	return failed
+	return handler(command, config.ProcessEnvironment())
+}
+
+func helpCommand(command cli.Command, _ map[string]string) int {
+	if command.Problem != "" {
+		fmt.Fprintln(os.Stderr, command.Problem+"\n")
+	}
+	fmt.Println(cli.Usage(version.Build))
+	if command.Exit != 0 {
+		return command.Exit
+	}
+	if command.Problem != "" {
+		return failed
+	}
+	return 0
+}
+
+func versionCommand(_ cli.Command, _ map[string]string) int {
+	fmt.Println(version.Build)
+	return 0
+}
+
+func installCommand(_ cli.Command, environment map[string]string) int {
+	return local.Install(environment, place(environment))
+}
+
+func openCommand(_ cli.Command, environment map[string]string) int {
+	return local.Open(settings(environment), place(environment))
+}
+
+func startCommand(_ cli.Command, environment map[string]string) int {
+	return local.Start(settings(environment), place(environment))
+}
+
+func stopCommand(_ cli.Command, environment map[string]string) int {
+	return local.Stop(settings(environment), place(environment))
+}
+
+func serviceInstallCommand(_ cli.Command, environment map[string]string) int {
+	return local.ServiceInstall(settings(environment), place(environment))
+}
+
+func serviceUninstallCommand(_ cli.Command, environment map[string]string) int {
+	return local.ServiceUninstall(settings(environment), place(environment))
+}
+
+func pairCommand(command cli.Command, environment map[string]string) int {
+	return local.Pair(settings(environment), place(environment), command.PairNumber)
+}
+
+func sessionCommand(command cli.Command, environment map[string]string) int {
+	return local.RunSession(settings(environment), place(environment), command.Run)
+}
+
+func updateCommand(_ cli.Command, environment map[string]string) int {
+	return runUpdate(environment)
 }
 
 func main() {
