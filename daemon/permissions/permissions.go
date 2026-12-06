@@ -362,18 +362,28 @@ func (s *commandSplitter) inPlain(command string, i int) (int, bool) {
 	case '`', '>', '<', '(', ')', '\n':
 		return i, false
 	case '$':
-		if i+1 < len(command) && strings.IndexByte("('\"", command[i+1]) >= 0 {
-			return i, false
-		}
-		s.current.WriteByte(c)
+		return s.dollar(command, i)
 	case '#':
-		if i == 0 || strings.IndexByte(wordBreaks, command[i-1]) >= 0 {
-			return i, false
-		}
-		s.current.WriteByte(c)
+		return s.hash(command, i)
 	default:
 		s.current.WriteByte(c)
 	}
+	return i, true
+}
+
+func (s *commandSplitter) dollar(command string, i int) (int, bool) {
+	if i+1 < len(command) && strings.IndexByte("('\"", command[i+1]) >= 0 {
+		return i, false
+	}
+	s.current.WriteByte(command[i])
+	return i, true
+}
+
+func (s *commandSplitter) hash(command string, i int) (int, bool) {
+	if i == 0 || strings.IndexByte(wordBreaks, command[i-1]) >= 0 {
+		return i, false
+	}
+	s.current.WriteByte(command[i])
 	return i, true
 }
 
