@@ -73,6 +73,8 @@ type Folder struct {
 	Tested bool `json:"tested,omitempty"`
 	// UI tells whether every file in it is a component, which the project's own browser tests exercise, not unit tests.
 	UI bool `json:"ui,omitempty"`
+	// Facade tells whether every file in it only re-exports another: a facade holds no code of its own to test.
+	Facade bool `json:"facade,omitempty"`
 	// Entry tells whether one of its source files is a way into the project.
 	Entry bool `json:"entry"`
 }

@@ -48,6 +48,7 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 		folder := &state.facts.Folders[index]
 		folder.Tested = state.tested[folder.Path]
 		folder.UI = state.ui[folder.Path]
+		folder.Facade = state.facade[folder.Path]
 	}
 	state.facts.Complex = mostComplex(state.functions)
 	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
@@ -142,6 +143,7 @@ type scanState struct {
 	testFileUses map[string]bool
 	tested       map[string]bool
 	ui           map[string]bool
+	facade       map[string]bool
 	reexports    map[string]string
 	normalFiles  map[string][]string
 	functions    []Function
@@ -165,6 +167,7 @@ func newScanState(read sourceRead, prefix string) *scanState {
 		testFileUses: map[string]bool{},
 		tested:       map[string]bool{},
 		ui:           map[string]bool{},
+		facade:       map[string]bool{},
 		reexports:    map[string]string{},
 		normalFiles:  map[string][]string{},
 		supportUses:  map[string]bool{},
@@ -252,6 +255,19 @@ func (s *scanState) markTestFiles() {
 		}
 		delete(s.normal, folder)
 		s.supportSeen[folder] = true
+	}
+	for folder, files := range s.normalFiles {
+		if len(files) == 0 {
+			continue
+		}
+		facade := true
+		for _, name := range files {
+			if _, reexport := s.reexports[name]; !reexport {
+				facade = false
+				break
+			}
+		}
+		s.facade[folder] = facade
 	}
 	// A script folder that holds tests and nothing of the project reaches into is the tests' own: its scripts are theirs too.
 	for folder := range s.holds {

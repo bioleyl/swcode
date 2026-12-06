@@ -322,6 +322,13 @@ func TestAComponentFolderIsTestedByTheBrowser(t *testing.T) {
 	}
 }
 
+func TestAFacadeIsNoFolderToTest(t *testing.T) {
+	facts := Facts{Folders: []Folder{{Path: "a", Files: 3, Facade: true}}}
+	if problems := facts.problems(reading(UntestedRule)); len(problems) != 0 {
+		t.Fatalf("untested:\n%s", said(problems))
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

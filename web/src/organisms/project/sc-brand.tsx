@@ -1,7 +1,7 @@
 import { css } from '@jadis/core';
 
-import { BASE_STYLES, ScElement } from '../base/sc-element';
-import { markElement } from '../lib/mark';
+import { BASE_STYLES, ScElement } from '../../base/sc-element';
+import { markElement } from '../../lib/mark';
 import styles from './sc-brand.css?inline';
 
 const DEFAULT_HEIGHT = 25;

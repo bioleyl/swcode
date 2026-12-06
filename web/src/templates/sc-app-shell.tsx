@@ -10,7 +10,7 @@ import {
   JlToaster,
 } from '@syware/jlib';
 
-import { ScBrand } from '../atoms/sc-brand';
+import { ScBrand } from '../organisms/sc-brand';
 import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';

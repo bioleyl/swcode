@@ -86,9 +86,10 @@ func changedFolders(commit, separator string, known map[string]bool) []string {
 // in both is one thing, kept in two places.
 func couplingProblems(facts Facts, _ Choices) []Problem {
 	uses := usesOf(facts.Folders)
+	facades := facadeFolders(facts)
 	found := []Problem{}
 	for _, pair := range facts.Together {
-		if reachesInto(uses, pair.One, pair.Two) || reachesInto(uses, pair.Two, pair.One) {
+		if facades[pair.One] || facades[pair.Two] || reachesInto(uses, pair.One, pair.Two) || reachesInto(uses, pair.Two, pair.One) {
 			continue
 		}
 		found = append(found, problem(CouplingRule, pair.One+"+"+pair.Two,

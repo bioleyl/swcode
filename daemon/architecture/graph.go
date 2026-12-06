@@ -286,10 +286,11 @@ func listOf(names []string, most int) string {
 // both, could go.
 func twinProblems(facts Facts, _ Choices) []Problem {
 	found := []Problem{}
+	facades := facadeFolders(facts)
 	for first := 0; first < len(facts.Folders); first++ {
 		for second := first + 1; second < len(facts.Folders); second++ {
 			one, two := facts.Folders[first], facts.Folders[second]
-			if !twins(one, two) {
+			if siblingsOfFacade(one, two, facades) || !twins(one, two) {
 				continue
 			}
 			if len(found) == listedTwins {
@@ -301,6 +302,23 @@ func twinProblems(facts Facts, _ Choices) []Problem {
 		}
 	}
 	return found
+}
+
+// facadeFolders are the folders that only re-export others: their subfolders are not twins just because the facade
+// uses them both.
+func facadeFolders(facts Facts) map[string]bool {
+	found := map[string]bool{}
+	for _, folder := range facts.Folders {
+		if folder.Facade {
+			found[folder.Path] = true
+		}
+	}
+	return found
+}
+
+// siblingsOfFacade tells whether one facade is the only user of both folders.
+func siblingsOfFacade(one, two Folder, facades map[string]bool) bool {
+	return len(one.UsedBy) == 1 && len(two.UsedBy) == 1 && one.UsedBy[0] == two.UsedBy[0] && facades[one.UsedBy[0]]
 }
 
 // twins tells whether two folders reach into, and are reached by, almost the same folders.
@@ -353,7 +371,7 @@ func sizeProblems(facts Facts, _ Choices) []Problem {
 func untestedProblems(facts Facts, _ Choices) []Problem {
 	found := []Problem{}
 	for _, folder := range facts.Folders {
-		if folder.Files < untestedFiles || folder.Entry || folder.UI || folder.Tested || folder.Tests > 0 {
+		if folder.Files < untestedFiles || folder.Entry || folder.UI || folder.Facade || folder.Tested || folder.Tests > 0 {
 			continue
 		}
 		found = append(found, problem(UntestedRule, folderLabel(folder.Path),
