@@ -82,6 +82,9 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 			continue
 		}
 		imports, entry, declared := readFile(name, string(text))
+		if generatedFile(name, string(text)) {
+			continue
+		}
 		if testCode(imports) {
 			supportSeen[own] = true
 			for _, spec := range imports {
@@ -126,6 +129,12 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 		delete(tests, folder)
 		delete(entries, folder)
 		delete(uses, folder)
+	}
+	// A folder whose every file is generated, and none of the project's own, is no part of the structure either.
+	for folder := range holds {
+		if files[folder] == 0 && tests[folder] == 0 {
+			delete(holds, folder)
+		}
 	}
 	functions = slices.DeleteFunc(functions, func(function Function) bool { return support[function.Folder] })
 	facts.Folders = foldersOf(uses, holds, files, lines, tests, entries)
@@ -228,6 +237,23 @@ func isTest(name string) bool {
 // testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
 // file named one of them is.
 func testCode(imports []string) bool { return slices.Contains(imports, "testing") }
+
+// generatedFile tells whether a Go file is generated: the `Code generated … DO NOT EDIT.` line before its package
+// says it is no code a person writes, so neither its size nor its functions are the project's own.
+func generatedFile(name, text string) bool {
+	if !strings.HasSuffix(name, ".go") {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "package ") {
+			return false
+		}
+		if strings.HasPrefix(line, "// Code generated ") && strings.HasSuffix(line, " DO NOT EDIT.") {
+			return true
+		}
+	}
+	return false
+}
 
 // testSupport is the folders that are test code only: every file imports testing, or the folder is reached only by
 // such folders and by no part of the project.
