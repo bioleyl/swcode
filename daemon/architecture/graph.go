@@ -302,27 +302,32 @@ func twinProblems(facts Facts, _ Choices) []Problem {
 
 // twins tells whether two folders reach into, and are reached by, almost the same folders.
 func twins(one, two Folder) bool {
-	first, second := reachSet(one, two), reachSet(two, one)
-	if len(first) == 0 || len(second) == 0 {
+	if len(one.Uses)+len(one.UsedBy) < twinEdges || len(two.Uses)+len(two.UsedBy) < twinEdges {
+		return false
+	}
+	return alike(one.Uses, two.Uses) && alike(one.UsedBy, two.UsedBy)
+}
+
+// alike tells whether two lists of folders are almost the same: one that uses the other has a different list from
+// it, which is what tells a layer from a twin.
+func alike(first, second []string) bool {
+	a, b := folderSet(first), folderSet(second)
+	if len(a) == 0 || len(b) == 0 {
 		return false
 	}
 	shared := 0
-	for path := range first {
-		if second[path] {
+	for path := range a {
+		if b[path] {
 			shared++
 		}
 	}
-	return float64(shared)/float64(len(first)+len(second)-shared) >= twinShare
+	return float64(shared)/float64(len(a)+len(b)-shared) >= twinShare
 }
 
-// reachSet is the folders one reaches into or is reached by, the other left out: a folder twins the other when what is
-// left says the same of both.
-func reachSet(one, other Folder) map[string]bool {
+func folderSet(paths []string) map[string]bool {
 	found := map[string]bool{}
-	for _, path := range append(slices.Clone(one.Uses), one.UsedBy...) {
-		if path != other.Path && path != one.Path {
-			found[path] = true
-		}
+	for _, path := range paths {
+		found[path] = true
 	}
 	return found
 }

@@ -271,6 +271,20 @@ func TestATestAnywhereCoversItsFolder(t *testing.T) {
 	}
 }
 
+func TestNearTwinsShareWhatTheyReachAndWhatReachesThem(t *testing.T) {
+	one := Folder{Path: "a", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y"}}
+	if !twins(one, Folder{Path: "b", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y"}}) {
+		t.Fatal("two folders with the same reach are no twins")
+	}
+	thin := Folder{Path: "d", Uses: []string{"p"}, UsedBy: []string{"x"}}
+	if twins(thin, Folder{Path: "e", Uses: []string{"p"}, UsedBy: []string{"x"}}) {
+		t.Fatal("two leaves with one dependency and one user are twins")
+	}
+	if twins(one, Folder{Path: "c", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y", "z"}}) {
+		t.Fatal("folders reached by different folders are twins")
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

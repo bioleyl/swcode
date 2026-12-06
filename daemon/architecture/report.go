@@ -18,6 +18,9 @@ const (
 	chainReach = 6
 	// twinShare is how alike two folders' reaches must be before the report calls them near-twins.
 	twinShare = 0.8
+	// twinEdges is how many edges a folder must have before its reach says anything of a twin: two leaves that share
+	// one dependency and one user are no evidence of one.
+	twinEdges = 3
 	// bigFolderLines is how many lines of source a folder holds before the report calls it big.
 	bigFolderLines = 2000
 	// untestedFiles is how many source files a folder must hold before the report asks for a test of its own.
