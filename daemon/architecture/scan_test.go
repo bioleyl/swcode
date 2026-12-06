@@ -154,6 +154,34 @@ func TestATestFileIsNotPartOfTheStructure(t *testing.T) {
 	}
 }
 
+func TestATestHelperPackageIsNotPartOfTheStructure(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"go.mod":           "module example.test\n\ngo 1.27\n",
+		"main.go":          "package main\n\nimport \"example.test/core\"\n\nvar _ = core.ID(0)\n",
+		"core/core.go":     "package core\n\ntype ID int\n",
+		"helper/helper.go": "package helper\n\ntype ID int\n",
+		"rig/rig.go": "package rig\n\nimport (\n\t\"testing\"\n\t\"example.test/core\"\n\t\"example.test/helper\"\n)\n\n" +
+			"var _ = testing.Short\nvar _ = core.ID(0)\nvar _ = helper.ID(0)\n",
+	})
+	facts := scan(t, host, folder)
+	seen := map[string]bool{}
+	for _, each := range facts.Folders {
+		seen[each.Path] = true
+	}
+	if seen["rig"] {
+		t.Fatal("the test helper is part of the structure")
+	}
+	if seen["helper"] {
+		t.Fatal("a package only the test helper uses is part of the structure")
+	}
+	if !seen["core"] {
+		t.Fatal("a package the project uses is not part of the structure")
+	}
+	if got := reaches(facts, ""); !slices.Equal(got, []string{"core"}) {
+		t.Fatalf("the root reaches into %v", got)
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

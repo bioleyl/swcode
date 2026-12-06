@@ -28,7 +28,8 @@ var languages = map[string]string{
 // Scan reads the source files under folder and builds the facts the analyses read: the graph of what reaches into
 // what, what each folder holds, the functions that decide the most, the files that use each other, and the folders that
 // change together. folder is the project's folder or one of its own; workspace is the project's, where go.mod and the
-// git history are read from.
+// git history are read from. Test files are left out, and so are the helpers they import (a Go file importing
+// `testing`) and the folders only such helpers use: a test's reach is not the project's structure.
 func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts, error) {
 	prefix := modulePrefix(ctx, host, workspace)
 	listed, err := host.ListFiles(ctx, folder, "**/*", maxFiles+1)
@@ -65,18 +66,34 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 	uses := map[string]map[string]bool{}
 	fileUses := map[string][]string{}
 	functions := []Function{}
+	// supportUses are the folders test code reaches into, and supportSeen the folders that hold test code only; normal
+	// are the folders that hold a file of the project's own.
+	supportUses := map[string]bool{}
+	supportSeen := map[string]bool{}
+	normal := map[string]bool{}
 	for _, name := range order {
 		own := dirOf(name)
 		holds[own] = true
-		files[own]++
 		facts.Read[languages[strings.ToLower(path.Ext(name))]]++
 		text, err := host.ReadFile(ctx, scanned[name])
 		if err != nil || len(text) > maxFileBytes {
+			files[own]++
 			facts.Skipped++
 			continue
 		}
-		lines[own] += strings.Count(string(text), "\n") + 1
 		imports, entry, declared := readFile(name, string(text))
+		if testCode(imports) {
+			supportSeen[own] = true
+			for _, spec := range imports {
+				if target := resolve(own, spec, prefix, scanned); target != "" && target != own {
+					supportUses[target] = true
+				}
+			}
+			continue
+		}
+		normal[own] = true
+		files[own]++
+		lines[own] += strings.Count(string(text), "\n") + 1
 		entries[own] = entries[own] || entry || isEntryFile(name)
 		for _, function := range declared {
 			if function.Points < complexPoints {
@@ -100,9 +117,20 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 			uses[own][target] = true
 		}
 	}
+	// A helper the tests import is no part of the project's structure, nor is a folder only such helpers use.
+	support := testSupport(normal, supportSeen, uses, supportUses)
+	for folder := range support {
+		delete(holds, folder)
+		delete(files, folder)
+		delete(lines, folder)
+		delete(tests, folder)
+		delete(entries, folder)
+		delete(uses, folder)
+	}
+	functions = slices.DeleteFunc(functions, func(function Function) bool { return support[function.Folder] })
 	facts.Folders = foldersOf(uses, holds, files, lines, tests, entries)
 	facts.Complex = mostComplex(functions)
-	facts.FileCircles = stronglyConnected(fileUses)
+	facts.FileCircles = stronglyConnected(withoutFolders(fileUses, support))
 	if folder == workspace {
 		facts.Together = together(ctx, host, workspace, facts.Folders)
 	}
@@ -195,6 +223,71 @@ func modulePrefix(ctx context.Context, host hosts.Host, workspace string) string
 func isTest(name string) bool {
 	base := strings.ToLower(path.Base(name))
 	return strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
+}
+
+// testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
+// file named one of them is.
+func testCode(imports []string) bool { return slices.Contains(imports, "testing") }
+
+// testSupport is the folders that are test code only: every file imports testing, or the folder is reached only by
+// such folders and by no part of the project.
+func testSupport(normal, seen map[string]bool, uses map[string]map[string]bool, supportUses map[string]bool) map[string]bool {
+	support := map[string]bool{}
+	for folder := range seen {
+		if !normal[folder] {
+			support[folder] = true
+		}
+	}
+	users := map[string][]string{}
+	for folder, targets := range uses {
+		for target := range targets {
+			users[target] = append(users[target], folder)
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for folder := range normal {
+			if support[folder] || !supportUses[folder] || !onlySupport(users[folder], support) {
+				continue
+			}
+			support[folder] = true
+			changed = true
+			for target := range uses[folder] {
+				supportUses[target] = true
+			}
+		}
+	}
+	return support
+}
+
+// onlySupport tells whether every user of a folder is test code, which leaves no part of the project using it.
+func onlySupport(users []string, support map[string]bool) bool {
+	for _, user := range users {
+		if !support[user] {
+			return false
+		}
+	}
+	return true
+}
+
+// withoutFolders is the file edges that stay once the files of the folders are left out.
+func withoutFolders(fileUses map[string][]string, folders map[string]bool) map[string][]string {
+	kept := map[string][]string{}
+	for name, targets := range fileUses {
+		if folders[dirOf(name)] {
+			continue
+		}
+		reached := []string{}
+		for _, target := range targets {
+			if !folders[dirOf(target)] {
+				reached = append(reached, target)
+			}
+		}
+		if len(reached) > 0 {
+			kept[name] = reached
+		}
+	}
+	return kept
 }
 
 // scriptImport is a JavaScript or TypeScript import — from, import or require — of a path that starts in the
