@@ -329,16 +329,28 @@ func TestOnlyTheNewestEndedBackgroundJobsAreKept(t *testing.T) {
 	for range maxEndedJobs + 1 {
 		ids = append(ids, jobs.Start("exit 0", folder))
 	}
-	oldest, newest := ids[0], ids[len(ids)-1]
+	newest := ids[len(ids)-1]
 	waitUntil(t, func() bool {
-		state := jobs.Read(newest, false)
-		return state != nil && !state.Running
+		for _, id := range ids {
+			state := jobs.Read(id, false)
+			if state != nil && state.Running {
+				return false
+			}
+		}
+		return true
 	})
 	if state := jobs.Read(newest, false); state == nil {
 		t.Fatal("the newest ended job was forgotten")
 	}
-	if state := jobs.Read(oldest, false); state != nil {
-		t.Fatalf("the oldest ended job is still kept: %+v", state)
+	// The jobs end in whatever order they finish, so only their count is the promise: the newest 32 records stay.
+	kept := 0
+	for _, id := range ids {
+		if jobs.Read(id, false) != nil {
+			kept++
+		}
+	}
+	if kept != maxEndedJobs {
+		t.Fatalf("kept %d ended jobs, want %d", kept, maxEndedJobs)
 	}
 }
 
