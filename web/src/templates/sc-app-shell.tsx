@@ -10,12 +10,12 @@ import {
   JlToaster,
 } from '@syware/jlib';
 
-import { ScBrand } from '../organisms/sc-brand';
 import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';
 import { removalConsequence, sessionInProject, sessionsInProject } from '../lib/project-groups';
 import { COMPUTERS_TOPIC, SETTINGS_TOPICS } from '../lib/settings-topics';
+import { ScBrand } from '../organisms/sc-brand';
 import { ScConnect } from '../organisms/sc-connect';
 import { NAV_ID, projectNavId, ScNav, sessionNavId } from '../organisms/sc-nav';
 import { ScProjectDialog } from '../organisms/sc-project-dialog';

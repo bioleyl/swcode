@@ -20,8 +20,8 @@ import type { Page } from 'playwright-core';
 afterEach(stopRigs);
 
 // The analyses the daemon knows, in the order its catalogue lists them: circles, files, instability, hubs, layers,
-// orphans, chains, twins, size, tests, complexity, coupling.
-const ANALYSES = 12;
+// orphans, chains, twins, size, tests, complexity, long functions, parameters, nesting, coupling.
+const ANALYSES = 15;
 const ORPHANS = 5;
 
 /** One analysis's switch in the project's Architecture tab, by its place in the catalogue. */
