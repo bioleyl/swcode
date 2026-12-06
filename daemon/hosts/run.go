@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"swcode/daemon/hosts/passwords"
 )
 
 const (
@@ -56,8 +58,8 @@ func runCommand(ctx context.Context, command string, options CommandOptions, she
 	cmd.WaitDelay = exitGrace
 	// askedAbout is nil where nobody can answer what the command asks: its output is then never looked at, and it
 	// has no input at all, as it always had.
-	askedAbout := prompterOf(cmd, output, options.Passwords, askpass)
-	defer askedAbout.close()
+	askedAbout := passwords.NewPrompter(cmd, output, options.Passwords, askpass)
+	defer askedAbout.Close()
 	if err := cmd.Start(); err != nil {
 		output.Write([]byte(err.Error()))
 		return CommandResult{Output: withoutNotes(output.Text())}
@@ -83,12 +85,12 @@ func runCommand(ctx context.Context, command string, options CommandOptions, she
 			group.stop(cmd.Process)
 			<-done
 			return CommandResult{Output: withoutNotes(output.Text()), TimedOut: true}
-		case <-askedAbout.looks():
+		case <-askedAbout.Looks():
 			// Waiting for the person takes none of the command's time.
-			stopWhile(askedAbout.look(asking), timer)
-		case closed := <-askedAbout.answered():
+			stopWhile(askedAbout.Look(asking), timer)
+		case closed := <-askedAbout.Answered():
 			// The command has its whole time again from here.
-			askedAbout.replied(closed)
+			askedAbout.Replied(closed)
 			timer.Reset(options.Timeout)
 		}
 	}

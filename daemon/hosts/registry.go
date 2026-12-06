@@ -3,6 +3,7 @@ package hosts
 import (
 	"sync"
 
+	"swcode/daemon/hosts/label"
 	"swcode/daemon/protocol"
 )
 
@@ -22,16 +23,8 @@ func SameHost(first, second protocol.HostRef) bool {
 	return Key(first) == Key(second)
 }
 
-type labelOf struct{}
-
-func (labelOf) Local(protocol.HostRefLocal) string { return "This computer" }
-func (labelOf) SSH(ref protocol.HostRefSSH) string { return ref.Endpoint }
-func (labelOf) WSL(ref protocol.HostRefWSL) string { return "WSL · " + ref.Distro }
-
 // Label is how a host reads for people.
-func Label(ref protocol.HostRef) string {
-	return protocol.MapHostRef[string](ref, labelOf{})
-}
+func Label(ref protocol.HostRef) string { return label.Of(ref) }
 
 // IsLocal tells this computer.
 func IsLocal(ref protocol.HostRef) bool {

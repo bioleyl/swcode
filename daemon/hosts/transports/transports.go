@@ -1,15 +1,16 @@
-package hosts
+package transports
 
 import (
 	"os"
 	"os/exec"
 	"strings"
 
+	"swcode/daemon/hosts/window"
 	"swcode/daemon/protocol"
 )
 
 const (
-	wslProgram = "wsl.exe"
+	WSLProgram = "wsl.exe"
 	sshProgram = "ssh"
 	bashName   = "bash"
 )
@@ -50,7 +51,7 @@ func (t transport) TerminalCommand(cwd string) *exec.Cmd {
 
 func started(program string, args ...string) *exec.Cmd {
 	cmd := exec.Command(program, args...)
-	hideWindow(cmd)
+	window.Hide(cmd)
 	return cmd
 }
 
@@ -71,9 +72,9 @@ func (transportOf) SSH(ref protocol.HostRefSSH) ShellTransport {
 // wsl.exe starts the distribution when it sleeps, and passes the words as they are.
 func (transportOf) WSL(ref protocol.HostRefWSL) ShellTransport {
 	return &transport{name: "WSL " + ref.Distro, command: func(script string) *exec.Cmd {
-		return started(wslProgram, "-d", ref.Distro, "--exec", bashName, "-c", script)
+		return started(WSLProgram, "-d", ref.Distro, "--exec", bashName, "-c", script)
 	}, terminal: func(cwd string) *exec.Cmd {
-		return started(wslProgram, "-d", ref.Distro, "--exec", bashName, "-c", "cd "+ShellWord(cwd)+"; exec "+bashName+" -i")
+		return started(WSLProgram, "-d", ref.Distro, "--exec", bashName, "-c", "cd "+ShellWord(cwd)+"; exec "+bashName+" -i")
 	}}
 }
 

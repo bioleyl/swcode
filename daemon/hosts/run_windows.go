@@ -93,8 +93,3 @@ func killTree(process *os.Process) {
 	kill.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 	_ = kill.Run()
 }
-
-// hideWindow keeps a console program (wsl.exe, ssh) from opening a window of its own.
-func hideWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
-}

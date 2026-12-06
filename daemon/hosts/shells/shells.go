@@ -1,4 +1,4 @@
-package hosts
+package shells
 
 import (
 	"bytes"
@@ -49,15 +49,15 @@ func CommandEnd(output []byte, mark string) (at, code int, ended bool) {
 	return at, code, true
 }
 
-// typedEnd is what follows a command on its line in a terminal's shell, for the shell to say when it ended.
-func typedEnd(mark string) string {
+// TypedEnd is what follows a command on its line in a terminal's shell, for the shell to say when it ended.
+func TypedEnd(mark string) string {
 	return "; " + ended + " " + mark
 }
 
 // AfterEcho is what a terminal printed for a command, without the line it was typed on, which the shell echoes:
 // what comes after the last place its end shows as typed.
 func AfterEcho(output []byte, mark string) []byte {
-	typed := []byte(typedEnd(mark))
+	typed := []byte(TypedEnd(mark))
 	at := bytes.LastIndex(output, typed)
 	if at < 0 {
 		return output

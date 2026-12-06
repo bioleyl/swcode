@@ -75,6 +75,3 @@ func descendants(pid int) []int {
 
 // close has nothing to give back off Windows: the group is no handle of its own.
 func (*commandGroup) close() {}
-
-// hideWindow does nothing off Windows: only Windows opens a console for a program.
-func hideWindow(*exec.Cmd) {}

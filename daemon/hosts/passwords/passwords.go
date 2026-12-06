@@ -1,4 +1,4 @@
-package hosts
+package passwords
 
 import (
 	"bytes"
@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"swcode/daemon/hosts/output"
 )
 
 const (
@@ -23,7 +25,7 @@ const (
 	maxPromptChars = 160
 	// The most a command is asked for a password in one call: sudo's and ssh's three tries. Past it, its input is
 	// closed.
-	maxAsks = 3
+	MaxAsks = 3
 	// A secret longer than this was not typed at a card: the command gets an empty line instead.
 	maxSecretBytes = 512
 	// Where a prompt starts, and the words it asks with: `Password: `, `[sudo] password for leal: `,
@@ -32,23 +34,23 @@ const (
 	// A prompt note: what the daemon's password prompt writes just before the words it asks with, in a form no person
 	// types and no program prints. Whatever follows it on its line is a password prompt, in whatever language sudo
 	// speaks.
-	promptNote = "\x00swcode:ask\x00"
+	PromptNote = "\x00swcode:ask\x00"
 	// What a prompt note reads as for the person and the model.
 	promptShown = "\n"
 	// What the person and the model are told when no password was given: the command reads no more, and its own words
 	// follow.
-	noPasswordGiven = "[no password given: the command's input was closed]\n"
+	NoPasswordGiven = "[no password given: the command's input was closed]\n"
 	// The daemon's password prompt, in its helpers folder; the folder is the daemon's user's only.
 	askpassFile = "askpass"
 	helpersMode = 0o700
-	windowsOS   = "windows"
+	WindowsOS   = "windows"
 )
 
 // askpassScript is the program sudo -A and ssh run for a password instead of reading one from a terminal: it writes
 // the prompt note and the words it was given to the command's output, and hands back the line the daemon writes to
 // the command's input; its standard output is the answer, read by sudo or ssh. What is not a password is answered at
 // once (ssh's yes-or-no questions with a no, its notices with nothing), never waiting on a person who is not asked.
-// The note is printf's `\000`, the same bytes as promptNote.
+// The note is printf's `\000`, the same bytes as PromptNote.
 const askpassScript = `#!/bin/sh
 case "$SSH_ASKPASS_PROMPT" in
 confirm) exit 1 ;;
@@ -66,7 +68,7 @@ var (
 	// promptWords is a line that asks for a password, alone at the end of what a command printed.
 	promptWords = regexp.MustCompile(`[^\r\n]*` + passwordWords + `[^\r\n:]*:`)
 	// notesShown shows a prompt note as the line break it stands for, and as nothing where a line starts already.
-	notesShown = strings.NewReplacer("\n"+promptNote, "\n", promptNote, promptShown)
+	notesShown = strings.NewReplacer("\n"+PromptNote, "\n", PromptNote, promptShown)
 )
 
 // askpassEnvironment points sudo -A and ssh at the daemon's password prompt; ssh then asks through it even where it
@@ -82,7 +84,7 @@ func askpassEnvironment(askpass string) []string {
 // or on Windows, whose sudo and ssh do not run a shell script. It is written whole under another name first, so a
 // command running the one there never reads half of it.
 func WriteAskpass(folder string) string {
-	if folder == "" || runtime.GOOS == windowsOS {
+	if folder == "" || runtime.GOOS == WindowsOS {
 		return ""
 	}
 	if err := os.MkdirAll(folder, helpersMode); err != nil {
@@ -107,9 +109,9 @@ func WriteAskpass(folder string) string {
 // command is left to its time.
 func PromptOf(output string) string {
 	tail := output[max(0, len(output)-maxPromptChars):]
-	if start := strings.LastIndex(tail, promptNote); start >= 0 && !strings.ContainsAny(tail[start:], "\r\n") {
+	if start := strings.LastIndex(tail, PromptNote); start >= 0 && !strings.ContainsAny(tail[start:], "\r\n") {
 		// The daemon's own prompt asked, and nothing came after: its words are a prompt in any language.
-		return strings.TrimSpace(tail[start+len(promptNote):])
+		return strings.TrimSpace(tail[start+len(PromptNote):])
 	}
 	return asked(tail[strings.LastIndexAny(tail, "\r\n")+1:])
 }
@@ -129,16 +131,22 @@ func asked(line string) string {
 	return ""
 }
 
-// withoutNotes is what a command printed, its prompt notes shown as the line breaks they stand for.
-func withoutNotes(output string) string {
-	return notesShown.Replace(strings.TrimPrefix(output, promptNote))
+// WithoutNotes is what a command printed, its prompt notes shown as the line breaks they stand for.
+func WithoutNotes(output string) string {
+	return notesShown.Replace(strings.TrimPrefix(output, PromptNote))
 }
 
 // prompter is a command's input, and what it asked for while it ran: whenever its output went quiet on a password
-// prompt not asked about yet, the person is asked, not more than maxAsks times.
-type prompter struct {
+// prompt not asked about yet, the person is asked, not more than MaxAsks times.
+// Passwords answers what a command asked for: the password typed, and whether one was; none closes its input.
+type Passwords interface {
+	Secret(ctx context.Context, prompt string) (text string, gave bool)
+}
+
+// Prompter watches a command's output for a password prompt and asks the person who can answer one.
+type Prompter struct {
 	given     io.WriteCloser
-	output    *OutputBuffer
+	output    *output.Buffer
 	passwords Passwords
 	ticker    *time.Ticker
 	// seen is how much the command had printed at the last look, and quietFrom since when it printed nothing more.
@@ -155,9 +163,9 @@ type prompter struct {
 	replies chan bool
 }
 
-// prompterOf gives a command an input and the daemon's password prompt, and watches it; nil where nobody can answer
+// NewPrompter gives a command an input and the daemon's password prompt, and watches it; nil where nobody can answer
 // what it asks for, and the command then has no input at all.
-func prompterOf(cmd *exec.Cmd, output *OutputBuffer, passwords Passwords, askpass string) *prompter {
+func NewPrompter(cmd *exec.Cmd, output *output.Buffer, passwords Passwords, askpass string) *Prompter {
 	if passwords == nil {
 		return nil
 	}
@@ -166,7 +174,7 @@ func prompterOf(cmd *exec.Cmd, output *OutputBuffer, passwords Passwords, askpas
 		return nil
 	}
 	cmd.Env = append(cmd.Env, askpassEnvironment(askpass)...)
-	return &prompter{
+	return &Prompter{
 		given: given, output: output, passwords: passwords, quietFrom: time.Now(), replies: make(chan bool, 1),
 		ticker: time.NewTicker(lookEvery),
 	}
@@ -174,7 +182,7 @@ func prompterOf(cmd *exec.Cmd, output *OutputBuffer, passwords Passwords, askpas
 
 // looks speaks each time the output is worth looking at; nil where there is no one to answer, while the person is
 // asked, and once nothing more is asked.
-func (p *prompter) looks() <-chan time.Time {
+func (p *Prompter) Looks() <-chan time.Time {
 	if p == nil || p.waiting || p.over {
 		return nil
 	}
@@ -182,7 +190,7 @@ func (p *prompter) looks() <-chan time.Time {
 }
 
 // answered speaks when the person answered what the command asked for; nil where there is no one to answer.
-func (p *prompter) answered() <-chan bool {
+func (p *Prompter) Answered() <-chan bool {
 	if p == nil {
 		return nil
 	}
@@ -191,7 +199,7 @@ func (p *prompter) answered() <-chan bool {
 
 // look reads the output for a password prompt once it went quiet after printing something not read yet, and asks
 // the person when it ends on one; whether it asked. The answer comes on replies.
-func (p *prompter) look(ctx context.Context) bool {
+func (p *Prompter) Look(ctx context.Context) bool {
 	now, written := time.Now(), p.output.Written()
 	if written != p.seen {
 		p.seen, p.quietFrom = written, now
@@ -206,19 +214,19 @@ func (p *prompter) look(ctx context.Context) bool {
 		return false
 	}
 	p.times, p.waiting = p.times+1, true
-	go p.ask(ctx, words, p.times >= maxAsks)
+	go p.ask(ctx, words, p.times >= MaxAsks)
 	return true
 }
 
 // replied is the person's answer come back to the command's loop: the output is looked at again, unless nothing
 // more is asked.
-func (p *prompter) replied(closed bool) {
+func (p *Prompter) Replied(closed bool) {
 	p.waiting, p.over = false, closed
 }
 
 // ask asks the person for the password the command stopped on, and hands it their answer. Once the command is over
 // (ctx done), nothing is handed: its loop is gone.
-func (p *prompter) ask(ctx context.Context, words string, last bool) {
+func (p *Prompter) ask(ctx context.Context, words string, last bool) {
 	text, gave := p.passwords.Secret(ctx, words)
 	if ctx.Err() != nil {
 		return
@@ -229,9 +237,9 @@ func (p *prompter) ask(ctx context.Context, words string, last bool) {
 // give writes the password to the command's input, its line in the output ending there as on a terminal, and is
 // whether the input is closed since: after no password, its output saying so, and after the last one. A closed input
 // makes the command's next read find nothing, so it fails at once instead of waiting out its time.
-func (p *prompter) give(text string, gave, last bool) bool {
+func (p *Prompter) give(text string, gave, last bool) bool {
 	if !gave {
-		p.output.Write([]byte(noPasswordGiven))
+		p.output.Write([]byte(NoPasswordGiven))
 		_ = p.given.Close()
 		return true
 	}
@@ -254,7 +262,7 @@ func lineOf(text string) string {
 }
 
 // close lets go of a command's input and its looks once it is over.
-func (p *prompter) close() {
+func (p *Prompter) Close() {
 	if p == nil {
 		return
 	}

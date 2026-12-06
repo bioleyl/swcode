@@ -7,6 +7,8 @@ import (
 	"context"
 	"io"
 	"time"
+
+	"swcode/daemon/hosts/passwords"
 )
 
 // FileKind tells what a path is.
@@ -47,9 +49,7 @@ type SearchMatch struct {
 
 // Passwords answers what a command this computer ran asked for, and gives up when the turn stops before anyone
 // does: the password typed, and whether one was (none closes the command's input).
-type Passwords interface {
-	Secret(ctx context.Context, prompt string) (text string, gave bool)
-}
+type Passwords = passwords.Passwords
 
 // CommandOptions is where a command runs and how long it may take.
 type CommandOptions struct {

@@ -1,4 +1,4 @@
-package hosts
+package options
 
 import (
 	"bytes"
@@ -9,6 +9,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"swcode/daemon/hosts/label"
+	"swcode/daemon/hosts/transports"
+	"swcode/daemon/hosts/window"
 	"swcode/daemon/protocol"
 )
 
@@ -39,8 +42,8 @@ func Named(entry string) (string, string) {
 
 // wslDistros is the WSL distributions of this Windows: wsl.exe lists them in UTF-16, one a line.
 func wslDistros() []string {
-	cmd := exec.Command(wslProgram, listDistros...)
-	hideWindow(cmd)
+	cmd := exec.Command(transports.WSLProgram, listDistros...)
+	window.Hide(cmd)
 	output, err := cmd.Output()
 	if err != nil {
 		return nil
@@ -87,11 +90,11 @@ func SSHConfigHosts(home string) []string {
 // the name is what people read; the endpoint names itself otherwise. One endpoint, one option: the settings' name
 // wins over the config's alias.
 func Options(platform, home string, endpoints []string) []protocol.HostOption {
-	options := []protocol.HostOption{optionOf(protocol.LocalHost(), Label(protocol.LocalHost()))}
+	options := []protocol.HostOption{optionOf(protocol.LocalHost(), label.Of(protocol.LocalHost()))}
 	if platform == PlatformWindows {
 		for _, distro := range wslDistros() {
 			ref := protocol.HostRef{Value: protocol.HostRefWSL{Distro: distro}}
-			options = append(options, optionOf(ref, Label(ref)))
+			options = append(options, optionOf(ref, label.Of(ref)))
 		}
 	}
 	seen := map[string]bool{}
