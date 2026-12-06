@@ -507,7 +507,7 @@ export class SessionPage extends ScElement {
     this._refs.infoOpen.events.register('press', () => {
       const session = findSession(this._sessionId);
       if (session !== undefined) {
-        this._refs.info.show(session, this._git, this.projectOf(session));
+        this._refs.info.show(session, this._git, this.projectOf(session), this._architecture);
       }
     });
   }
@@ -1002,6 +1002,7 @@ export class SessionPage extends ScElement {
     }
     this._architecture = view;
     this._refs.panel.architecture.set(view);
+    this._refs.info.architecture.set(view);
   }
 
   /**

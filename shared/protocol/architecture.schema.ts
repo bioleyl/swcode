@@ -66,7 +66,11 @@ export const ArchitectureViewSchema = z.object({
   more: z.boolean().default(false),
   problem: z.string().optional(),
   problems: z.array(ArchitectureProblemSchema).default([]),
+  // How many source files the scan read of each language, by the language's name in the report.
+  read: z.record(z.string(), z.number().int()).default({}),
   rules: z.array(ArchitectureRuleSchema).default([]),
+  // How many files it could not read, such as one too big for a scan.
+  skipped: z.number().int().default(0),
 });
 export type ArchitectureView = z.infer<typeof ArchitectureViewSchema>;
 

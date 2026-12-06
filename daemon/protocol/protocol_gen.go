@@ -733,7 +733,9 @@ type ArchitectureView struct {
 	More     bool                  `json:"more"`
 	Problem  string                `json:"problem,omitempty"`
 	Problems []ArchitectureProblem `json:"problems"`
+	Read     map[string]int        `json:"read"`
 	Rules    []ArchitectureRule    `json:"rules"`
+	Skipped  int                   `json:"skipped"`
 }
 
 func (v ArchitectureView) MarshalJSON() ([]byte, error) {
@@ -748,6 +750,9 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 	if p.Problems == nil {
 		p.Problems = []ArchitectureProblem{}
 	}
+	if p.Read == nil {
+		p.Read = map[string]int{}
+	}
 	if p.Rules == nil {
 		p.Rules = []ArchitectureRule{}
 	}
@@ -756,7 +761,7 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 
 func (v *ArchitectureView) UnmarshalJSON(data []byte) error {
 	type plain ArchitectureView
-	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Rules: []ArchitectureRule{}}
+	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Read: map[string]int{}, Rules: []ArchitectureRule{}, Skipped: 0}
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}

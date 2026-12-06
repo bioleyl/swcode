@@ -23,7 +23,7 @@ section + section {
   font-size: 12px;
 }
 
-.project-facts {
+.facts {
   display: flex;
   flex-direction: column;
   gap: 4px;
