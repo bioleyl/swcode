@@ -90,63 +90,80 @@ export function routesFrom(
   tools: Toolset,
   maxCost: number
 ): Map<string, Route> {
-  const chained = CHAINED_KINDS.filter((kind) => tools.motions.has(kind));
-  const direct = directMoves(lines, tools);
-  const finds = lines.map((line) => findMoves(line, tools));
-  const best = new Map<string, Reached>([[stateKey(from), { cost: 0, moves: [] }]]);
-  const buckets: Cursor[][] = [[from]];
-  const routes = new Map<string, Route>();
+  return new RouteSearch(lines, tools, maxCost, from).run();
+}
+
+/** The search itself: the best way found to each state, the states by what they cost, and the routes kept. */
+class RouteSearch {
+  private readonly best = new Map<string, Reached>();
+  private readonly buckets: Cursor[][];
+  private readonly routes = new Map<string, Route>();
+
+  constructor(
+    private readonly lines: readonly string[],
+    private readonly tools: Toolset,
+    private readonly maxCost: number,
+    from: Cursor
+  ) {
+    this.best.set(stateKey(from), { cost: 0, moves: [] });
+    this.buckets = [[from]];
+  }
 
   /** Queues a state reached in fewer keys than before; false when the keys cost too much to try. */
-  const offer = (next: Cursor, reached: Reached, keys: string): boolean => {
+  private offer(next: Cursor, reached: Reached, keys: string): boolean {
     const cost = reached.cost + keys.length;
-    if (cost > maxCost) {
+    if (cost > this.maxCost) {
       return false;
     }
     const key = stateKey(next);
-    const known = best.get(key);
+    const known = this.best.get(key);
     if (known && known.cost <= cost) {
       return true;
     }
-    best.set(key, { cost, moves: [...reached.moves, keys] });
-    const bucket = buckets[cost] ?? [];
+    this.best.set(key, { cost, moves: [...reached.moves, keys] });
+    const bucket = this.buckets[cost] ?? [];
     bucket.push(next);
-    buckets[cost] = bucket;
+    this.buckets[cost] = bucket;
     return true;
-  };
+  }
 
   /** A chained motion with each count in turn, until it no longer moves or costs too much. */
-  const offerChain = (cursor: Cursor, reached: Reached, kind: PlainMotionKind): void => {
+  private offerChain(cursor: Cursor, reached: Reached, kind: PlainMotionKind): void {
     let previous = cursor;
-    for (let count = 1; count <= highestCount(kind, lines, tools); count++) {
-      const next = applyMotion(lines, previous, { count: 0, kind }).cursor;
-      if (stateKey(next) === stateKey(previous) || !offer(next, reached, keysOf(kind, count))) {
+    for (let count = 1; count <= highestCount(kind, this.lines, this.tools); count++) {
+      const next = applyMotion(this.lines, previous, { count: 0, kind }).cursor;
+      if (stateKey(next) === stateKey(previous) || !this.offer(next, reached, keysOf(kind, count))) {
         return;
       }
       previous = next;
     }
-  };
+  }
 
-  for (let cost = 0; cost <= maxCost && cost < buckets.length; cost++) {
-    for (const cursor of buckets[cost] ?? []) {
-      const reached = best.get(stateKey(cursor));
-      // Reached again more cheaply since it was queued.
-      if (!reached || reached.cost !== cost) {
-        continue;
-      }
-      const place = placeKey(cursor.row, cursor.col);
-      if (!routes.has(place)) {
-        routes.set(place, { cost, moves: reached.moves, place: { col: cursor.col, row: cursor.row } });
-      }
-      for (const kind of chained) {
-        offerChain(cursor, reached, kind);
-      }
-      for (const moves of [direct, finds[cursor.row] ?? []]) {
-        for (const move of moves) {
-          offer(applyMotion(lines, cursor, move.motion).cursor, reached, move.keys);
+  run(): Map<string, Route> {
+    const chained = CHAINED_KINDS.filter((kind) => this.tools.motions.has(kind));
+    const direct = directMoves(this.lines, this.tools);
+    const finds = this.lines.map((line) => findMoves(line, this.tools));
+    for (let cost = 0; cost <= this.maxCost && cost < this.buckets.length; cost++) {
+      for (const cursor of this.buckets[cost] ?? []) {
+        const reached = this.best.get(stateKey(cursor));
+        // Reached again more cheaply since it was queued.
+        if (!reached || reached.cost !== cost) {
+          continue;
+        }
+        const place = placeKey(cursor.row, cursor.col);
+        if (!this.routes.has(place)) {
+          this.routes.set(place, { cost, moves: reached.moves, place: { col: cursor.col, row: cursor.row } });
+        }
+        for (const kind of chained) {
+          this.offerChain(cursor, reached, kind);
+        }
+        for (const moves of [direct, finds[cursor.row] ?? []]) {
+          for (const move of moves) {
+            this.offer(applyMotion(this.lines, cursor, move.motion).cursor, reached, move.keys);
+          }
         }
       }
     }
+    return this.routes;
   }
-  return routes;
 }
