@@ -307,50 +307,59 @@ const reachProblem = (
   return '';
 };
 
-/** Why a workflow cannot run, or nothing when it can: the same checks the daemon makes. */
-export function graphProblem(steps: readonly WorkflowStep[], edges: readonly WorkflowEdge[]): string {
-  if (steps.length === 0) {
-    return 'A workflow needs at least one step.';
-  }
+/** What reading the steps found: the step by its id, the Start and the End, and why they cannot run. */
+const readSteps = (steps: readonly WorkflowStep[]) => {
   const stepOf = new Map<string, WorkflowStep>();
   let start: WorkflowStep | undefined;
   let finish: WorkflowStep | undefined;
   for (const step of steps) {
     if (step.id === '' || stepOf.has(step.id)) {
-      return 'Each step needs an id of its own.';
+      return { finish, problem: 'Each step needs an id of its own.', start, stepOf };
     }
     stepOf.set(step.id, step);
     if (step.kind === 'start') {
       if (start !== undefined) {
-        return 'A workflow has one Start.';
+        return { finish, problem: 'A workflow has one Start.', start, stepOf };
       }
       start = step;
     } else if (step.kind === 'end') {
       if (finish !== undefined) {
-        return 'A workflow has one End.';
+        return { finish, problem: 'A workflow has one End.', start, stepOf };
       }
       finish = step;
     } else if (step.kind === 'step') {
       if (step.name.trim() === '') {
-        return 'Each step needs a name.';
+        return { finish, problem: 'Each step needs a name.', start, stepOf };
       }
       if (step.prompt.trim() === '') {
-        return `The step ${step.name} needs what it has to do.`;
+        return { finish, problem: `The step ${step.name} needs what it has to do.`, start, stepOf };
       }
     } else {
-      return 'Each step is a role, the Start or the End.';
+      return { finish, problem: 'Each step is a role, the Start or the End.', start, stepOf };
     }
     if (step.kind !== 'step' && step.exits.length > 0) {
-      return 'The Start and the End have no outputs.';
+      return { finish, problem: 'The Start and the End have no outputs.', start, stepOf };
     }
   }
-  if (start === undefined || finish === undefined) {
+  return { finish, problem: '', start, stepOf };
+};
+
+/** Why a workflow cannot run, or nothing when it can: the same checks the daemon makes. */
+export function graphProblem(steps: readonly WorkflowStep[], edges: readonly WorkflowEdge[]): string {
+  if (steps.length === 0) {
+    return 'A workflow needs at least one step.';
+  }
+  const read = readSteps(steps);
+  if (read.problem !== '') {
+    return read.problem;
+  }
+  if (read.start === undefined || read.finish === undefined) {
     return 'A workflow needs one Start and one End.';
   }
   return (
     outputsProblem(steps)
-    || edgesProblem(steps, edges, stepOf)
-    || flowProblem(steps, edges, stepOf, finish)
-    || reachProblem(steps, edges, start, finish)
+    || edgesProblem(steps, edges, read.stepOf)
+    || flowProblem(steps, edges, read.stepOf, read.finish)
+    || reachProblem(steps, edges, read.start, read.finish)
   );
 }
