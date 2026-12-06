@@ -292,6 +292,36 @@ func TestALineWithoutCodeIsNoLineOfAFolder(t *testing.T) {
 	}
 }
 
+func TestAReexportIsTestedAsWhatItNames(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/src/lib/foo.ts":       "export * from './group/foo';\n",
+		"web/src/lib/group/foo.ts": "export const foo = 1;\n",
+		"web/src/page.ts":          "import { foo } from './lib/foo';\n\nexport const shown = foo;\n",
+		"web/tests/foo.test.ts":    "import { foo } from '../src/lib/foo';\n\nexport const tested = foo;\n",
+	})
+	facts := scan(t, host, folder)
+	for _, each := range facts.Folders {
+		if each.Path == "web/src/lib/group" {
+			if !each.Tested {
+				t.Fatal("a group a tested re-export names is untested")
+			}
+			return
+		}
+	}
+	t.Fatal("the group is no folder")
+}
+
+func TestAComponentFolderIsTestedByTheBrowser(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/src/a/one.tsx":   "import { css } from '@jadis/core';\n\nexport const one = css``;\n",
+		"web/src/a/two.tsx":   "import { css } from '@jadis/core';\n\nexport const two = css``;\n",
+		"web/src/a/three.tsx": "import { css } from '@jadis/core';\n\nexport const three = css``;\n",
+	})
+	if problems := scan(t, host, folder).problems(reading(UntestedRule)); len(problems) != 0 {
+		t.Fatalf("untested:\n%s", said(problems))
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

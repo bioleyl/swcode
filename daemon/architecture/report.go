@@ -71,6 +71,8 @@ type Folder struct {
 	Tests int `json:"tests"`
 	// Tested tells whether a test file reaches into the folder, whether it sits in it or elsewhere.
 	Tested bool `json:"tested,omitempty"`
+	// UI tells whether every file in it is a component, which the project's own browser tests exercise, not unit tests.
+	UI bool `json:"ui,omitempty"`
 	// Entry tells whether one of its source files is a way into the project.
 	Entry bool `json:"entry"`
 }

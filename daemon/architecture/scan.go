@@ -45,7 +45,9 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 	support := state.removeTestSupport()
 	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
 	for index := range state.facts.Folders {
-		state.facts.Folders[index].Tested = state.tested[state.facts.Folders[index].Path]
+		folder := &state.facts.Folders[index]
+		folder.Tested = state.tested[folder.Path]
+		folder.UI = state.ui[folder.Path]
 	}
 	state.facts.Complex = mostComplex(state.functions)
 	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
@@ -139,6 +141,8 @@ type scanState struct {
 	fileUses     map[string][]string
 	testFileUses map[string]bool
 	tested       map[string]bool
+	ui           map[string]bool
+	reexports    map[string]string
 	normalFiles  map[string][]string
 	functions    []Function
 	supportUses  map[string]bool
@@ -160,6 +164,8 @@ func newScanState(read sourceRead, prefix string) *scanState {
 		fileUses:     map[string][]string{},
 		testFileUses: map[string]bool{},
 		tested:       map[string]bool{},
+		ui:           map[string]bool{},
+		reexports:    map[string]string{},
 		normalFiles:  map[string][]string{},
 		supportUses:  map[string]bool{},
 		supportSeen:  map[string]bool{},
@@ -179,6 +185,11 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 		return
 	}
 	imports, entry, declared := readFile(name, string(text))
+	if spec, reexport := reexportSpec(string(text)); reexport {
+		if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" {
+			s.reexports[name] = target
+		}
+	}
 	if generatedFile(name, string(text)) {
 		return
 	}
@@ -186,6 +197,12 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 		s.supportSeen[own] = true
 		s.markSupportUses(own, imports)
 		return
+	}
+	if _, seen := s.ui[own]; !seen {
+		s.ui[own] = true
+	}
+	if !uiCode(string(text)) {
+		s.ui[own] = false
 	}
 	s.normal[own] = true
 	s.normalFiles[own] = append(s.normalFiles[own], name)
@@ -216,6 +233,9 @@ func (s *scanState) readTests(ctx context.Context, host hosts.Host) {
 			}
 			if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" && target != name {
 				s.testFileUses[target] = true
+				if reexport, ok := s.reexports[target]; ok {
+					s.tested[dirOf(reexport)] = true
+				}
 			}
 		}
 	}
@@ -447,6 +467,38 @@ func isTest(name string) bool {
 // testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
 // file named one of them is.
 func testCode(imports []string) bool { return slices.Contains(imports, "testing") }
+
+// reexportSpec is the file a file only re-exports, and whether it only does that: a test that reaches a re-export
+// reaches what it names.
+func reexportSpec(text string) (string, bool) {
+	spec := ""
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		rest, found := strings.CutPrefix(trimmed, "export * from '")
+		if !found {
+			return "", false
+		}
+		end := strings.Index(rest, "'")
+		if end < 0 || strings.TrimSpace(rest[end+1:]) != ";" {
+			return "", false
+		}
+		if spec != "" {
+			return "", false
+		}
+		spec = rest[:end]
+	}
+	return spec, spec != ""
+}
+
+// uiCode tells whether a file is a component: it draws with the project's own component library, and the e2e suite
+// drives it in a browser, where a unit test would need a DOM the project does not set up.
+func uiCode(text string) bool {
+	return strings.Contains(text, "'@jadis/core'") || strings.Contains(text, "\"@jadis/core\"") ||
+		strings.Contains(text, "'@syware/jlib'") || strings.Contains(text, "\"@syware/jlib\"")
+}
 
 // codeLines is how many lines of a file hold code: comments and blank lines are no part of what a folder really holds.
 func codeLines(text string) int {
