@@ -161,11 +161,11 @@ func unstable(folder Folder) bool {
 }
 
 // hubProblems are the folders that reach into too many others; one that is unstable as well is left to that analysis,
-// so the same folder is not said twice.
+// so the same folder is not said twice, and one that is a way into the project is left to be one.
 func hubProblems(facts Facts, _ Choices) []Problem {
 	found := []Problem{}
 	for _, folder := range facts.Folders {
-		if unstable(folder) || len(folder.Uses) < hubFanOut {
+		if folder.Entry || unstable(folder) || len(folder.Uses) < hubFanOut {
 			continue
 		}
 		found = append(found, problem(HubRule, folderLabel(folder.Path),
@@ -238,10 +238,13 @@ func chainProblems(facts Facts, _ Choices) []Problem {
 	})
 	found := []Problem{}
 	for _, index := range order {
+		folder := facts.Folders[index]
+		if folder.Entry {
+			continue
+		}
 		if len(reached[index]) < chainReach || len(found) == listedChains {
 			break
 		}
-		folder := facts.Folders[index]
 		found = append(found, problem(ChainRule, folderLabel(folder.Path),
 			fmt.Sprintf("A change in %s reaches %d folders: %s.", folderLabel(folder.Path), len(reached[index]), listOf(reached[index], 4)),
 			"Keep what it needs to the nearest of them, and let what it does not need be reached for by the folders that use it."))

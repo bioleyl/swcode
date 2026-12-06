@@ -21,7 +21,8 @@ const (
 	// twinEdges is how many edges a folder must have before its reach says anything of a twin: two leaves that share
 	// one dependency and one user are no evidence of one.
 	twinEdges = 3
-	// bigFolderLines is how many lines of source a folder holds before the report calls it big.
+	// bigFolderLines is how many lines of code, not comments or blank lines, a folder holds before the report calls it
+	// big.
 	bigFolderLines = 2000
 	// untestedFiles is how many source files a folder must hold before the report asks for a test of its own.
 	untestedFiles = 3
@@ -63,7 +64,7 @@ type Folder struct {
 	// Uses are the folders it reaches into; UsedBy are the folders that reach into it.
 	Uses   []string `json:"uses"`
 	UsedBy []string `json:"usedBy"`
-	// Files is how many source files the folder holds of its own, and Lines how many lines they hold.
+	// Files is how many source files the folder holds of its own, and Lines how many lines of code they hold.
 	Files int `json:"files"`
 	Lines int `json:"lines"`
 	// Tests is how many test files the folder holds, which are no part of the structure themselves.

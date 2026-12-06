@@ -190,7 +190,7 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 	s.normal[own] = true
 	s.normalFiles[own] = append(s.normalFiles[own], name)
 	s.files[own]++
-	s.lines[own] += strings.Count(string(text), "\n") + 1
+	s.lines[own] += codeLines(string(text))
 	s.entries[own] = s.entries[own] || entry || isEntryFile(name)
 	s.addFunctions(own, declared)
 	s.addUses(name, own, imports)
@@ -447,6 +447,39 @@ func isTest(name string) bool {
 // testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
 // file named one of them is.
 func testCode(imports []string) bool { return slices.Contains(imports, "testing") }
+
+// codeLines is how many lines of a file hold code: comments and blank lines are no part of what a folder really holds.
+func codeLines(text string) int {
+	count := 0
+	inBlock := false
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if inBlock {
+			end := strings.Index(trimmed, "*/")
+			if end < 0 {
+				continue
+			}
+			trimmed = strings.TrimSpace(trimmed[end+2:])
+			inBlock = false
+		}
+		if strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		if start := strings.Index(trimmed, "/*"); start >= 0 {
+			end := strings.Index(trimmed[start+2:], "*/")
+			if end < 0 {
+				trimmed = strings.TrimSpace(trimmed[:start])
+				inBlock = true
+			} else {
+				trimmed = strings.TrimSpace(trimmed[:start] + trimmed[start+2+end+2:])
+			}
+		}
+		if trimmed != "" {
+			count++
+		}
+	}
+	return count
+}
 
 // generatedFile tells whether a Go file is generated: the `Code generated … DO NOT EDIT.` line before its package
 // says it is no code a person writes, so neither its size nor its functions are the project's own.

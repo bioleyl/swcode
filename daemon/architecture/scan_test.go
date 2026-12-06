@@ -285,6 +285,13 @@ func TestNearTwinsShareWhatTheyReachAndWhatReachesThem(t *testing.T) {
 	}
 }
 
+func TestALineWithoutCodeIsNoLineOfAFolder(t *testing.T) {
+	text := "// a comment\n\nfunc a() {}\n/* a block\n still no code */\nfunc b() {} // after\n"
+	if got := codeLines(text); got != 2 {
+		t.Fatalf("codeLines = %d, want 2", got)
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",
@@ -310,14 +317,18 @@ func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 
 func TestAFolderThatReachesIntoTooManyIsAProblem(t *testing.T) {
 	imports := strings.Builder{}
-	imports.WriteString("package main\n\nimport (\n")
-	files := map[string]string{"go.mod": "module example.test\n\ngo 1.27\n"}
+	imports.WriteString("package hub\n\nimport (\n")
+	files := map[string]string{
+		"go.mod":     "module example.test\n\ngo 1.27\n",
+		"main.go":    "package main\n\nimport \"example.test/hub\"\n\nvar _ = hub.ID(0)\n",
+		"hub/hub.go": "",
+	}
 	for index := range hubFanOut {
 		name := string(rune('a' + index))
 		files["part/"+name+"/part.go"] = "package part\n\ntype ID int\n"
 		imports.WriteString("\t\"example.test/part/" + name + "\"\n")
 	}
-	files["main.go"] = imports.String() + ")\n\nvar _ = 0\n"
+	files["hub/hub.go"] = imports.String() + ")\n\nvar _ = 0\n"
 	host, folder := project(t, files)
 	problems := scan(t, host, folder).problems(reading(HubRule))
 	if len(problems) != 1 || !strings.Contains(problems[0].Said, "reaches into 8 folders") {
