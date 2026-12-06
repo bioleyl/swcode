@@ -190,47 +190,23 @@ func (r *run) rest(session protocol.SessionSummary) {
 
 // event takes one event: the run's own session's, once its id is known; kept until then.
 func (r *run) event(ctx context.Context, message protocol.ServerMessageSessionEvent) {
-	if r.sessionID == "" {
-		if len(r.early) < maxEarlyEvents {
-			r.early = append(r.early, message)
-		}
+	if !r.mine(message) {
 		return
 	}
-	if message.SessionID != r.sessionID {
-		return
-	}
-	if r.options.JSON {
-		if line, err := json.Marshal(message.Event); err == nil {
-			fmt.Fprintln(r.options.Out, string(line))
-		}
-	}
+	r.printEvent(message.Event)
 	switch value := message.Event.Value.(type) {
 	case protocol.SessionEventTurnStarted:
 		// A subagent's report woke the agent: the run goes on with that turn.
 		r.outcome = ""
 	case protocol.SessionEventToolCall:
-		r.summary.ToolCalls++
-		if !r.options.JSON {
-			fmt.Fprintf(r.options.Err, toolLine, value.Tool, value.Summary)
-		}
+		r.toolCall(value)
 	case protocol.SessionEventAssistantMessage:
-		r.summary.Steps++
-		if strings.TrimSpace(value.Text) != "" {
-			r.answer = value.Text
-		}
-		if value.Usage != nil {
-			r.summary.PromptTokens = value.Usage.PromptTokens
-			r.summary.CompletionTokens += value.Usage.CompletionTokens
-		}
+		r.assistantMessage(value)
 	case protocol.SessionEventPermissionRequested:
 		// Nobody is there to approve it.
 		r.send(ctx, protocol.ClientMessageAnswerPermission{Decision: protocol.PermissionDecisionDeny, RequestID: value.RequestID, SessionID: r.sessionID})
 	case protocol.SessionEventQuestionAsked:
-		answers := make([]string, len(value.Questions))
-		for index := range answers {
-			answers[index] = nobodyHere
-		}
-		r.send(ctx, protocol.ClientMessageAnswerQuestion{Answers: answers, RequestID: value.RequestID, SessionID: r.sessionID})
+		r.answerNobody(ctx, value.Questions, value.RequestID)
 	case protocol.SessionEventPasswordRequested:
 		// No password comes: the command's input closes.
 		r.send(ctx, protocol.ClientMessageAnswerPassword{RequestID: value.RequestID, SessionID: r.sessionID})
@@ -240,6 +216,53 @@ func (r *run) event(ctx context.Context, message protocol.ServerMessageSessionEv
 	case protocol.SessionEventTurnFinished:
 		r.outcome, r.problem = value.Outcome, value.Message
 	}
+}
+
+// mine tells whether the event is the run's own session's; before its id is known, it keeps the event for then.
+func (r *run) mine(message protocol.ServerMessageSessionEvent) bool {
+	if r.sessionID == "" {
+		if len(r.early) < maxEarlyEvents {
+			r.early = append(r.early, message)
+		}
+		return false
+	}
+	return message.SessionID == r.sessionID
+}
+
+func (r *run) printEvent(event protocol.SessionEvent) {
+	if !r.options.JSON {
+		return
+	}
+	if line, err := json.Marshal(event); err == nil {
+		fmt.Fprintln(r.options.Out, string(line))
+	}
+}
+
+func (r *run) toolCall(value protocol.SessionEventToolCall) {
+	r.summary.ToolCalls++
+	if !r.options.JSON {
+		fmt.Fprintf(r.options.Err, toolLine, value.Tool, value.Summary)
+	}
+}
+
+func (r *run) assistantMessage(value protocol.SessionEventAssistantMessage) {
+	r.summary.Steps++
+	if strings.TrimSpace(value.Text) != "" {
+		r.answer = value.Text
+	}
+	if value.Usage != nil {
+		r.summary.PromptTokens = value.Usage.PromptTokens
+		r.summary.CompletionTokens += value.Usage.CompletionTokens
+	}
+}
+
+// answerNobody answers a question with nothing, since nobody is there to answer it.
+func (r *run) answerNobody(ctx context.Context, questions []protocol.Question, requestID string) {
+	answers := make([]string, len(questions))
+	for index := range answers {
+		answers[index] = nobodyHere
+	}
+	r.send(ctx, protocol.ClientMessageAnswerQuestion{Answers: answers, RequestID: requestID, SessionID: r.sessionID})
 }
 
 // ranOut ends a run whose connection ended or whose time is up: its turn is stopped, so the session does not work
