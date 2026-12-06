@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"swcode/daemon/access"
+	daemonapp "swcode/daemon/app"
 	"swcode/daemon/cli"
 	"swcode/daemon/config"
 	"swcode/daemon/local"
@@ -149,11 +150,9 @@ func (d *daemon) start() (*daemonRun, error) {
 			Home:        home,
 			LogFile:     local.LogFileOf(settings),
 			Mode:        cli.ModeDesktop,
-			Program:     update.Program{File: selfinstall.ProgramName, Path: d.exe},
 			Ready:       func(link string) { links <- link },
-			Startup:     d.startup,
 			Stop:        run.stop,
-		})
+		}, daemonapp.Start(update.Program{File: selfinstall.ProgramName, Path: d.exe}, d.startup))
 	}()
 	select {
 	case line := <-links:

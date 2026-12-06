@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"swcode/daemon/app"
 	"swcode/daemon/cli"
 	"swcode/daemon/config"
 	"swcode/daemon/local"
@@ -70,11 +71,11 @@ func runServe(command cli.Command, environment map[string]string) int {
 	loaded := settings(environment)
 	where := place(environment)
 	cwd, _ := os.Getwd()
-	options := serve.Options{Cwd: cwd, Environment: environment, Home: where.Home, Mode: command.Mode, Program: commandLine()}
+	options := serve.Options{Cwd: cwd, Environment: environment, Home: where.Home, Mode: command.Mode}
 	if command.Mode != cli.ModeTerminal {
 		options.LogFile = local.LogFileOf(loaded)
 	}
-	outcome, err := serve.Run(loaded, options)
+	outcome, err := serve.Run(loaded, options, app.Start(commandLine(), nil))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return failed

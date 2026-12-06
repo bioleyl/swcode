@@ -30,6 +30,7 @@ import (
 	"swcode/daemon/projects"
 	"swcode/daemon/protocol"
 	"swcode/daemon/push"
+	"swcode/daemon/serve"
 	"swcode/daemon/sessions"
 	"swcode/daemon/swcodebase"
 	"swcode/daemon/tailnet"
@@ -351,6 +352,25 @@ func New(settings config.Config, options Options) (*App, error) {
 	return app, nil
 }
 
+// Start is the daemon Run serves, on the program an update replaces and the startup the Windows app gives it.
+func Start(program update.Program, startup StartupPort) serve.Start {
+	return func(settings config.Config, options serve.StartOptions) (serve.Daemon, error) {
+		return New(settings, Options{
+			Defaults:    config.Defaults{Cwd: options.Cwd, Home: options.Home},
+			Environment: options.Environment,
+			FindBrowser: browser.Find,
+			Home:        options.Home,
+			Log:         options.Log,
+			OnRestart:   options.OnRestart,
+			OnStop:      options.OnStop,
+			OnUpdated:   options.OnUpdated,
+			Program:     program,
+			Startup:     startup,
+			Tailscale:   tailnet.Command,
+		})
+	}
+}
+
 // watchUpdates looks for a newer version now and every 10 minutes, until the daemon closes.
 func (a *App) watchUpdates(settings config.Config, logError func(error)) {
 	a.Updates = update.NewService(update.Deps{
@@ -416,6 +436,14 @@ func (a *App) Close() {
 	a.servers.Close()
 	a.hosts.Close()
 }
+
+// ServeHTTP serves the daemon's routes: an App is the handler Run serves.
+func (a *App) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	a.Handler.ServeHTTP(response, request)
+}
+
+// AuthToken is the token every request must present: Run puts it into the links it says.
+func (a *App) AuthToken() string { return a.Token }
 
 // Logger is the daemon's log.
 func (a *App) Logger() *slog.Logger { return a.logger }
