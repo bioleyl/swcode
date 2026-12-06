@@ -224,6 +224,19 @@ func TestAScriptTestHelperIsNotPartOfTheStructure(t *testing.T) {
 	}
 }
 
+func TestAProjectsOwnWayInIsNoOrphan(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/vite.config.ts": "export default {};\n",
+		"web/public/sw.js":   "export const worker = 1;\n",
+		"scripts/build.mjs":  "export const built = 1;\n",
+	})
+	facts := scan(t, host, folder)
+	problems := facts.problems(reading(OrphanRule))
+	if len(problems) != 0 {
+		t.Fatalf("%d orphans:\n%s", len(problems), said(problems))
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

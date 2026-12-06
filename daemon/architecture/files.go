@@ -167,11 +167,19 @@ func scriptBody(clean string, name int) (string, bool) {
 // lineOf is the line a place in a text is on, counting from one.
 func lineOf(text string, at int) int { return strings.Count(text[:at], "\n") + 1 }
 
-// isEntryFile tells whether a source file is a way into the project by its name alone: a main of either language.
+// isEntryFile tells whether a source file is a way into the project by its name and place alone: a main of either
+// language, a build's config, a script the project's tooling runs, or a static file a server hands out.
 func isEntryFile(name string) bool {
-	switch path.Base(name) {
+	base := path.Base(name)
+	switch base {
 	case "main.go", "main.ts", "main.tsx", "main.js", "main.jsx", "main.mjs", "main.cjs":
 		return true
 	}
-	return false
+	if strings.HasPrefix(base, "vite.config.") || strings.HasPrefix(base, "vitest.config.") {
+		return true
+	}
+	if path.Base(path.Dir(name)) == "scripts" {
+		return true
+	}
+	return strings.Contains("/"+name+"/", "/public/")
 }
