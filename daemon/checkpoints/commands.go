@@ -148,41 +148,67 @@ func (r *Recorder) keepCommandFiles() {
 	for index, file := range r.files {
 		known[file.Path] = index
 	}
-	for _, line := range strings.Split(strings.TrimRight(string(list), "\n"), "\n") {
+	for _, change := range parseChanges(string(list)) {
+		r.keepChange(ctx, change, known, out, paths)
+	}
+}
+
+// commandChange is one file a command changed: what the restore point keeps of it, and the copy git holds under the
+// changes folder.
+type commandChange struct {
+	kept   KeptFile
+	stored string
+}
+
+// parseChanges reads git's list of what changed: the state, the copy's path, and the file, for each.
+func parseChanges(list string) []commandChange {
+	changes := []commandChange{}
+	for _, line := range strings.Split(strings.TrimRight(list, "\n"), "\n") {
 		parts := strings.SplitN(line, "\t", fields)
 		if len(parts) != fields || parts[2] == "" {
 			continue
 		}
-		kept := KeptFile{Existed: parts[0] != added, Path: parts[2]}
-		index, tooled := known[kept.Path]
-		if !tooled {
-			index = len(r.files)
-		}
-		if kept.Existed {
-			data, err := r.host.ReadFile(ctx, paths.Join(out, parts[1]))
-			if err != nil {
-				r.store.log(err)
-				continue
-			}
-			kept.Stored = fmt.Sprintf(blobFormat, index)
-			if err := os.MkdirAll(r.folder(), ownerOnly); err != nil {
-				r.store.log(err)
-				continue
-			}
-			if err := os.WriteFile(filepath.Join(r.folder(), kept.Stored), data, fileOnly); err != nil {
-				r.store.log(err)
-				continue
-			}
-		}
-		if tooled && !kept.Existed && r.files[index].Existed {
-			// The tool read the file before it wrote it: it was there, whatever git held of it.
-			continue
-		}
-		if tooled {
-			r.files[index] = kept
-			continue
-		}
-		known[kept.Path] = index
-		r.files = append(r.files, kept)
+		changes = append(changes, commandChange{kept: KeptFile{Existed: parts[0] != added, Path: parts[2]}, stored: parts[1]})
 	}
+	return changes
+}
+
+// keepChange adds one change to the restore point: a file the tools wrote too is kept as git had it.
+func (r *Recorder) keepChange(ctx context.Context, change commandChange, known map[string]int, out string, paths hosts.Paths) {
+	index, tooled := known[change.kept.Path]
+	if !tooled {
+		index = len(r.files)
+	}
+	if change.kept.Existed && !r.storeChange(ctx, &change, index, out, paths) {
+		return
+	}
+	if tooled && !change.kept.Existed && r.files[index].Existed {
+		// The tool read the file before it wrote it: it was there, whatever git held of it.
+		return
+	}
+	if tooled {
+		r.files[index] = change.kept
+		return
+	}
+	known[change.kept.Path] = index
+	r.files = append(r.files, change.kept)
+}
+
+// storeChange keeps git's copy of a file the command changed, named after its place in the restore point.
+func (r *Recorder) storeChange(ctx context.Context, change *commandChange, index int, out string, paths hosts.Paths) bool {
+	data, err := r.host.ReadFile(ctx, paths.Join(out, change.stored))
+	if err != nil {
+		r.store.log(err)
+		return false
+	}
+	change.kept.Stored = fmt.Sprintf(blobFormat, index)
+	if err := os.MkdirAll(r.folder(), ownerOnly); err != nil {
+		r.store.log(err)
+		return false
+	}
+	if err := os.WriteFile(filepath.Join(r.folder(), change.kept.Stored), data, fileOnly); err != nil {
+		r.store.log(err)
+		return false
+	}
+	return true
 }
