@@ -2,6 +2,19 @@
 
 All notable changes to swcode are documented here.
 
+## [0.19.0] - 2026-12-07
+
+### Added
+
+- The architecture scan reads twelve languages through tree-sitter grammars — Go, JavaScript/JSX, TypeScript/TSX, Python, Rust, Java, C, C++, C#, Ruby and PHP — with each language's imports, entry points and functions, and its own module-path resolution.
+- Three more analyses join the catalogue: long functions, many parameters and deep nesting, each opt-in and each with what could be done about it.
+- The session's "This session" dialog says which languages the project's code is in, with the number of files of each.
+
+### Changed
+
+- The Go parser and the JavaScript regexes are gone: only a grammar reads a file.
+- A session's architecture scan is canceled when the session is removed, so its report cannot recreate a removed worktree.
+
 ## [0.18.0] - 2026-12-06
 
 ### Added
