@@ -277,75 +277,104 @@ const wordBreaks = " \t;|&"
 // the plain two: bash's `$'…'` (where `\'` does not end it) and a `#` comment (where a quote is no quote) would make
 // this reading and the shell's differ on where a quote ends, so a command with either is not known.
 func splitParts(command string) ([]string, bool) {
-	parts := []string{}
-	var current strings.Builder
-	var quote byte
-	flush := func() {
-		if part := strings.TrimSpace(current.String()); part != "" {
-			parts = append(parts, part)
-		}
-		current.Reset()
-	}
+	splitter := commandSplitter{}
 	for i := 0; i < len(command); i++ {
-		c := command[i]
-		switch quote {
-		case '\'':
-			if c == '\'' {
-				quote = 0
-			} else {
-				current.WriteByte(c)
-			}
-		case '"':
-			switch {
-			case c == '"':
-				quote = 0
-			case c == '\\' && i+1 < len(command):
-				i++
-				current.WriteByte(command[i])
-			case c == '`', c == '$' && i+1 < len(command) && command[i+1] == '(':
-				return nil, false
-			default:
-				current.WriteByte(c)
-			}
-		default:
-			switch c {
-			case '\'', '"':
-				quote = c
-			case '\\':
-				if i+1 < len(command) {
-					i++
-					current.WriteByte(command[i])
-				}
-			case ';', '|':
-				flush()
-			case '&':
-				if i+1 >= len(command) || command[i+1] != '&' {
-					return nil, false
-				}
-				i++
-				flush()
-			case '`', '>', '<', '(', ')', '\n':
-				return nil, false
-			case '$':
-				if i+1 < len(command) && strings.IndexByte("('\"", command[i+1]) >= 0 {
-					return nil, false
-				}
-				current.WriteByte(c)
-			case '#':
-				if i == 0 || strings.IndexByte(wordBreaks, command[i-1]) >= 0 {
-					return nil, false
-				}
-				current.WriteByte(c)
-			default:
-				current.WriteByte(c)
-			}
+		next, known := splitter.step(command, i)
+		if !known {
+			return nil, false
 		}
+		i = next
 	}
-	if quote != 0 {
+	if splitter.quote != 0 {
 		return nil, false
 	}
-	flush()
-	return parts, true
+	splitter.flush()
+	return splitter.parts, true
+}
+
+// commandSplitter is a command read up to the separator now: the statements finished, the one being read, and the
+// quote it is in.
+type commandSplitter struct {
+	parts   []string
+	current strings.Builder
+	quote   byte
+}
+
+func (s *commandSplitter) flush() {
+	if part := strings.TrimSpace(s.current.String()); part != "" {
+		s.parts = append(s.parts, part)
+	}
+	s.current.Reset()
+}
+
+// step reads the byte at i and is the index to go on from, or false when the command is not one a list of programs
+// can tell.
+func (s *commandSplitter) step(command string, i int) (int, bool) {
+	switch s.quote {
+	case '\'':
+		if command[i] == '\'' {
+			s.quote = 0
+		} else {
+			s.current.WriteByte(command[i])
+		}
+		return i, true
+	case '"':
+		return s.inDouble(command, i)
+	}
+	return s.inPlain(command, i)
+}
+
+func (s *commandSplitter) inDouble(command string, i int) (int, bool) {
+	c := command[i]
+	if c == '"' {
+		s.quote = 0
+		return i, true
+	}
+	if c == '\\' && i+1 < len(command) {
+		s.current.WriteByte(command[i+1])
+		return i + 1, true
+	}
+	if c == '`' || (c == '$' && i+1 < len(command) && command[i+1] == '(') {
+		return i, false
+	}
+	s.current.WriteByte(c)
+	return i, true
+}
+
+func (s *commandSplitter) inPlain(command string, i int) (int, bool) {
+	c := command[i]
+	switch c {
+	case '\'', '"':
+		s.quote = c
+	case '\\':
+		if i+1 < len(command) {
+			s.current.WriteByte(command[i+1])
+			return i + 1, true
+		}
+	case ';', '|':
+		s.flush()
+	case '&':
+		if i+1 >= len(command) || command[i+1] != '&' {
+			return i, false
+		}
+		s.flush()
+		return i + 1, true
+	case '`', '>', '<', '(', ')', '\n':
+		return i, false
+	case '$':
+		if i+1 < len(command) && strings.IndexByte("('\"", command[i+1]) >= 0 {
+			return i, false
+		}
+		s.current.WriteByte(c)
+	case '#':
+		if i == 0 || strings.IndexByte(wordBreaks, command[i-1]) >= 0 {
+			return i, false
+		}
+		s.current.WriteByte(c)
+	default:
+		s.current.WriteByte(c)
+	}
+	return i, true
 }
 
 // CommandPrograms is the programs a shell command runs, one per statement (`npm test && git status` gives npm and
