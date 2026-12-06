@@ -302,18 +302,8 @@ func (r *workflowRunner) startStep(state *workflowState, step protocol.WorkflowS
 }
 
 func (r *workflowRunner) finish(state *workflowState, ref workflowStepRef, event protocol.SessionEventTurnFinished) {
-	index := ref.index
-	if index < 0 || index >= len(state.run.Steps) {
-		return
-	}
-	// A step's session can have more turns than the one that ends the step: one that only started subagents, whose
-	// reports wake it for the turn that counts, and any a person starts in it later. Only the turn that ends the
-	// run's current step, still open, moves the run on; another would start the next step a second time.
-	if event.Message == agent.WaitingForReports {
-		return
-	}
-	if status := state.run.Steps[index].Status; index != len(state.run.Steps)-1 ||
-		(status != protocol.WorkflowStepStatusRunning && status != protocol.WorkflowStepStatusWaiting) {
+	index, open := r.openStep(state, ref, event)
+	if !open {
 		return
 	}
 	if state.stopped {
@@ -321,25 +311,53 @@ func (r *workflowRunner) finish(state *workflowState, ref workflowStepRef, event
 		r.save(state)
 		return
 	}
-	now := protocol.Timestamp(r.app.options.Now())
-	state.run.Steps[index].FinishedAt = now
+	state.run.Steps[index].FinishedAt = protocol.Timestamp(r.app.options.Now())
 	if event.Outcome != protocol.TurnOutcomeDone {
-		status := protocol.WorkflowStepStatusFailed
-		if event.Outcome == protocol.TurnOutcomeStopped {
-			status = protocol.WorkflowStepStatusStopped
-		}
-		state.run.Steps[index].Status = status
-		state.run.Status = protocol.WorkflowRunStatusFailed
-		if event.Outcome == protocol.TurnOutcomeStopped {
-			state.run.Status = protocol.WorkflowRunStatusStopped
-		}
-		state.run.Problem = event.Message
-		if state.run.Problem == "" {
-			state.run.Problem = fmt.Sprintf("%s did not finish.", state.run.Steps[index].Name)
-		}
-		r.save(state)
+		r.finishFailed(state, index, event)
 		return
 	}
+	r.finishDone(state, ref, index)
+}
+
+// openStep is the step this turn ends, when it is the run's current step and this is the turn that ends it.
+func (r *workflowRunner) openStep(state *workflowState, ref workflowStepRef, event protocol.SessionEventTurnFinished) (int, bool) {
+	index := ref.index
+	if index < 0 || index >= len(state.run.Steps) {
+		return 0, false
+	}
+	// A step's session can have more turns than the one that ends the step: one that only started subagents, whose
+	// reports wake it for the turn that counts, and any a person starts in it later. Only the turn that ends the
+	// run's current step, still open, moves the run on; another would start the next step a second time.
+	if event.Message == agent.WaitingForReports {
+		return 0, false
+	}
+	status := state.run.Steps[index].Status
+	if index != len(state.run.Steps)-1 ||
+		(status != protocol.WorkflowStepStatusRunning && status != protocol.WorkflowStepStatusWaiting) {
+		return 0, false
+	}
+	return index, true
+}
+
+// finishFailed ends the run on a turn that did not finish, as stopped when the person stopped it.
+func (r *workflowRunner) finishFailed(state *workflowState, index int, event protocol.SessionEventTurnFinished) {
+	status := protocol.WorkflowStepStatusFailed
+	runStatus := protocol.WorkflowRunStatusFailed
+	if event.Outcome == protocol.TurnOutcomeStopped {
+		status = protocol.WorkflowStepStatusStopped
+		runStatus = protocol.WorkflowRunStatusStopped
+	}
+	state.run.Steps[index].Status = status
+	state.run.Status = runStatus
+	state.run.Problem = event.Message
+	if state.run.Problem == "" {
+		state.run.Problem = fmt.Sprintf("%s did not finish.", state.run.Steps[index].Name)
+	}
+	r.save(state)
+}
+
+// finishDone ends a step on the turn that did it: its handoff, and the step after it.
+func (r *workflowRunner) finishDone(state *workflowState, ref workflowStepRef, index int) {
 	step, ok := stepByID(state.workflow, ref.stepID)
 	if !ok {
 		state.run.Steps[index].Status = protocol.WorkflowStepStatusFailed
@@ -381,43 +399,49 @@ func (r *workflowRunner) finish(state *workflowState, ref workflowStepRef, event
 func (r *workflowRunner) nextOf(state *workflowState, step protocol.WorkflowStep, index int) (protocol.WorkflowStep, bool, string) {
 	said := state.steps[index]
 	if len(step.Exits) > 0 {
-		if said == nil || !said.chose {
-			return protocol.WorkflowStep{}, false, fmt.Sprintf("%s did not choose one of its outputs.", step.Name)
-		}
-		if said.exit == "" {
-			return protocol.WorkflowStep{}, false, fmt.Sprintf("%s did not choose one of its outputs.", step.Name)
-		}
-		chosen := exitIDOf(step, said.exit)
-		if chosen == "" {
-			return protocol.WorkflowStep{}, false, fmt.Sprintf("%s chose %q, which is not one of its outputs.", step.Name, said.exit)
-		}
-		for _, edge := range state.workflow.Edges {
-			if edge.From == step.ID && edge.Port == chosen {
-				if next, ok := stepByID(state.workflow, edge.To); ok {
-					if next.Kind == protocol.WorkflowStepKindEnd {
-						return protocol.WorkflowStep{}, false, ""
-					}
-					return next, true, ""
-				}
-			}
-		}
-		return protocol.WorkflowStep{}, false, fmt.Sprintf("%s chose the output %s, which goes nowhere.", step.Name, chosen)
+		return r.nextByExit(state, step, said)
 	}
-	outgoing := outgoingSteps(state.workflow, step.ID)
+	return nextWithoutExit(state, step, said)
+}
+
+// nextByExit is the step a role's chosen output leads to, when it chose one of its outputs.
+func (r *workflowRunner) nextByExit(state *workflowState, step protocol.WorkflowStep, said *workflowStepRun) (protocol.WorkflowStep, bool, string) {
+	if said == nil || !said.chose || said.exit == "" {
+		return protocol.WorkflowStep{}, false, fmt.Sprintf("%s did not choose one of its outputs.", step.Name)
+	}
+	chosen := exitIDOf(step, said.exit)
+	if chosen == "" {
+		return protocol.WorkflowStep{}, false, fmt.Sprintf("%s chose %q, which is not one of its outputs.", step.Name, said.exit)
+	}
+	for _, edge := range state.workflow.Edges {
+		if edge.From != step.ID || edge.Port != chosen {
+			continue
+		}
+		next, ok := stepByID(state.workflow, edge.To)
+		if !ok {
+			continue
+		}
+		if next.Kind == protocol.WorkflowStepKindEnd {
+			return protocol.WorkflowStep{}, false, ""
+		}
+		return next, true, ""
+	}
+	return protocol.WorkflowStep{}, false, fmt.Sprintf("%s chose the output %s, which goes nowhere.", step.Name, chosen)
+}
+
+// nextWithoutExit is the one step after a role that has no outputs, or the end when there is none.
+func nextWithoutExit(state *workflowState, step protocol.WorkflowStep, said *workflowStepRun) (protocol.WorkflowStep, bool, string) {
 	if said != nil && said.chose && said.exit != "" {
 		return protocol.WorkflowStep{}, false, fmt.Sprintf("%s has no output %s.", step.Name, said.exit)
 	}
-	switch len(outgoing) {
-	case 0:
+	outgoing := outgoingSteps(state.workflow, step.ID)
+	if len(outgoing) == 0 || (len(outgoing) == 1 && outgoing[0].Kind == protocol.WorkflowStepKindEnd) {
 		return protocol.WorkflowStep{}, false, ""
-	case 1:
-		if outgoing[0].Kind == protocol.WorkflowStepKindEnd {
-			return protocol.WorkflowStep{}, false, ""
-		}
-		return outgoing[0], true, ""
-	default:
+	}
+	if len(outgoing) > 1 {
 		return protocol.WorkflowStep{}, false, fmt.Sprintf("%s did not choose where to go next.", step.Name)
 	}
+	return outgoing[0], true, ""
 }
 
 func (r *workflowRunner) mark(state *workflowState, index int, stepStatus protocol.WorkflowStepStatus, runStatus protocol.WorkflowRunStatus) {
