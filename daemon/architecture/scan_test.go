@@ -237,6 +237,40 @@ func TestAProjectsOwnWayInIsNoOrphan(t *testing.T) {
 	}
 }
 
+func TestATasksFilesAreNoPartOfTheStructure(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"tasks/a/task.json":        "{}",
+		"tasks/a/files/src/x.ts":   "export const x = 1;\n",
+		"tasks/a/files/src/y/z.ts": "export const z = 1;\n",
+	})
+	facts := scan(t, host, folder)
+	for _, each := range facts.Folders {
+		if strings.HasPrefix(each.Path, "tasks/") {
+			t.Fatalf("%s is a task's files, not the project's structure", each.Path)
+		}
+	}
+}
+
+func TestATestAnywhereCoversItsFolder(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/src/lib/a.ts":      "export const a = 1;\n",
+		"web/src/lib/b.ts":      "export const b = 1;\n",
+		"web/src/lib/c.ts":      "export const c = 1;\n",
+		"web/tests/lib.test.ts": "import { a } from '../src/lib/a.js';\n\nexport const tested = a;\n",
+	})
+	facts := scan(t, host, folder)
+	entries := map[string]Folder{}
+	for _, each := range facts.Folders {
+		entries[each.Path] = each
+	}
+	if !entries["web/src/lib"].Tested {
+		t.Fatal("a folder its project's tests import is untested")
+	}
+	if got := said(facts.problems(reading(UntestedRule))); got != "" {
+		t.Fatalf("untested:\n%s", got)
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

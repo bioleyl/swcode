@@ -65,6 +65,8 @@ type Folder struct {
 	Lines int `json:"lines"`
 	// Tests is how many test files the folder holds, which are no part of the structure themselves.
 	Tests int `json:"tests"`
+	// Tested tells whether a test file reaches into the folder, whether it sits in it or elsewhere.
+	Tested bool `json:"tested,omitempty"`
 	// Entry tells whether one of its source files is a way into the project.
 	Entry bool `json:"entry"`
 }

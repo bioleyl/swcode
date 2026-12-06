@@ -44,6 +44,9 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 	state.markTestFiles()
 	support := state.removeTestSupport()
 	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
+	for index := range state.facts.Folders {
+		state.facts.Folders[index].Tested = state.tested[state.facts.Folders[index].Path]
+	}
 	state.facts.Complex = mostComplex(state.functions)
 	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
 	if folder == workspace {
@@ -74,9 +77,13 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 	}
 	paths := host.Paths()
 	read := sourceRead{files: map[string]string{}, testFiles: map[string]string{}, tests: map[string]int{}, stopped: stopped}
+	tasks := taskFolders(listed, paths, folder)
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
 		if _, known := languages[strings.ToLower(path.Ext(name))]; !known {
+			continue
+		}
+		if taskFiles(name, tasks) {
 			continue
 		}
 		if isTest(name) {
@@ -89,6 +96,32 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 	}
 	slices.Sort(read.order)
 	return read, nil
+}
+
+// taskFolders are the folders that hold a task.json: the data of a task, which is no part of the project's code.
+func taskFolders(listed []string, paths hosts.Paths, folder string) map[string]bool {
+	tasks := map[string]bool{}
+	for _, file := range listed {
+		name := slashes(paths.Rel(folder, file), paths.Separator())
+		if path.Base(name) == "task.json" {
+			tasks[path.Dir(name)] = true
+		}
+	}
+	return tasks
+}
+
+// taskFiles tells whether a file is inside a task's files folder: the starting code a task gives its agent.
+func taskFiles(name string, tasks map[string]bool) bool {
+	for task := range tasks {
+		prefix := task + "/files/"
+		if task == "." {
+			prefix = "files/"
+		}
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // scanState is what one scan reads while it walks the files: what each folder holds, what reaches into what, and what
@@ -105,6 +138,7 @@ type scanState struct {
 	uses         map[string]map[string]bool
 	fileUses     map[string][]string
 	testFileUses map[string]bool
+	tested       map[string]bool
 	normalFiles  map[string][]string
 	functions    []Function
 	supportUses  map[string]bool
@@ -125,6 +159,7 @@ func newScanState(read sourceRead, prefix string) *scanState {
 		uses:         map[string]map[string]bool{},
 		fileUses:     map[string][]string{},
 		testFileUses: map[string]bool{},
+		tested:       map[string]bool{},
 		normalFiles:  map[string][]string{},
 		supportUses:  map[string]bool{},
 		supportSeen:  map[string]bool{},
@@ -161,19 +196,24 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 	s.addUses(name, own, imports)
 }
 
-// readTests reads the tests' own imports: a file only they reach is a helper of theirs, as one importing testing is.
+// readTests reads what the tests reach: the folders their imports cover, and the files only they use.
 func (s *scanState) readTests(ctx context.Context, host hosts.Host) {
 	for name, file := range s.testFiles {
-		if strings.HasSuffix(name, ".go") {
-			continue
-		}
 		text, err := host.ReadFile(ctx, file)
 		if err != nil || len(text) > maxFileBytes {
 			continue
 		}
 		imports, _, _ := readFile(name, string(text))
 		own := dirOf(name)
+		script := !strings.HasSuffix(name, ".go")
+		s.tested[own] = true
 		for _, spec := range imports {
+			if target := resolve(own, spec, s.prefix, s.scanned); target != "" && target != own {
+				s.tested[target] = true
+			}
+			if !script {
+				continue
+			}
 			if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" && target != name {
 				s.testFileUses[target] = true
 			}

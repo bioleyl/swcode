@@ -345,7 +345,7 @@ func sizeProblems(facts Facts, _ Choices) []Problem {
 func untestedProblems(facts Facts, _ Choices) []Problem {
 	found := []Problem{}
 	for _, folder := range facts.Folders {
-		if folder.Files < untestedFiles || folder.Tests > 0 {
+		if folder.Files < untestedFiles || folder.Entry || folder.Tested || folder.Tests > 0 {
 			continue
 		}
 		found = append(found, problem(UntestedRule, folderLabel(folder.Path),
