@@ -25,6 +25,11 @@
   margin-top: var(--jl-space-4);
 }
 
+/* A field measures itself by its control, so it is stretched here: its hint then wraps in the card, not word by word. */
+.layers jl-field {
+  align-self: stretch;
+}
+
 [hidden] {
   display: none;
 }
