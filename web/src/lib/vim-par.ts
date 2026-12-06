@@ -95,43 +95,43 @@ export function routesFrom(
 
 /** The search itself: the best way found to each state, the states by what they cost, and the routes kept. */
 class RouteSearch {
-  private readonly best = new Map<string, Reached>();
-  private readonly buckets: Cursor[][];
-  private readonly routes = new Map<string, Route>();
+  private readonly _best = new Map<string, Reached>();
+  private readonly _buckets: Cursor[][];
+  private readonly _routes = new Map<string, Route>();
 
   constructor(
-    private readonly lines: readonly string[],
-    private readonly tools: Toolset,
-    private readonly maxCost: number,
+    private readonly _lines: readonly string[],
+    private readonly _tools: Toolset,
+    private readonly _maxCost: number,
     from: Cursor
   ) {
-    this.best.set(stateKey(from), { cost: 0, moves: [] });
-    this.buckets = [[from]];
+    this._best.set(stateKey(from), { cost: 0, moves: [] });
+    this._buckets = [[from]];
   }
 
   /** Queues a state reached in fewer keys than before; false when the keys cost too much to try. */
   private offer(next: Cursor, reached: Reached, keys: string): boolean {
     const cost = reached.cost + keys.length;
-    if (cost > this.maxCost) {
+    if (cost > this._maxCost) {
       return false;
     }
     const key = stateKey(next);
-    const known = this.best.get(key);
+    const known = this._best.get(key);
     if (known && known.cost <= cost) {
       return true;
     }
-    this.best.set(key, { cost, moves: [...reached.moves, keys] });
-    const bucket = this.buckets[cost] ?? [];
+    this._best.set(key, { cost, moves: [...reached.moves, keys] });
+    const bucket = this._buckets[cost] ?? [];
     bucket.push(next);
-    this.buckets[cost] = bucket;
+    this._buckets[cost] = bucket;
     return true;
   }
 
   /** A chained motion with each count in turn, until it no longer moves or costs too much. */
   private offerChain(cursor: Cursor, reached: Reached, kind: PlainMotionKind): void {
     let previous = cursor;
-    for (let count = 1; count <= highestCount(kind, this.lines, this.tools); count++) {
-      const next = applyMotion(this.lines, previous, { count: 0, kind }).cursor;
+    for (let count = 1; count <= highestCount(kind, this._lines, this._tools); count++) {
+      const next = applyMotion(this._lines, previous, { count: 0, kind }).cursor;
       if (stateKey(next) === stateKey(previous) || !this.offer(next, reached, keysOf(kind, count))) {
         return;
       }
@@ -140,30 +140,30 @@ class RouteSearch {
   }
 
   run(): Map<string, Route> {
-    const chained = CHAINED_KINDS.filter((kind) => this.tools.motions.has(kind));
-    const direct = directMoves(this.lines, this.tools);
-    const finds = this.lines.map((line) => findMoves(line, this.tools));
-    for (let cost = 0; cost <= this.maxCost && cost < this.buckets.length; cost++) {
-      for (const cursor of this.buckets[cost] ?? []) {
-        const reached = this.best.get(stateKey(cursor));
+    const chained = CHAINED_KINDS.filter((kind) => this._tools.motions.has(kind));
+    const direct = directMoves(this._lines, this._tools);
+    const finds = this._lines.map((line) => findMoves(line, this._tools));
+    for (let cost = 0; cost <= this._maxCost && cost < this._buckets.length; cost++) {
+      for (const cursor of this._buckets[cost] ?? []) {
+        const reached = this._best.get(stateKey(cursor));
         // Reached again more cheaply since it was queued.
         if (!reached || reached.cost !== cost) {
           continue;
         }
         const place = placeKey(cursor.row, cursor.col);
-        if (!this.routes.has(place)) {
-          this.routes.set(place, { cost, moves: reached.moves, place: { col: cursor.col, row: cursor.row } });
+        if (!this._routes.has(place)) {
+          this._routes.set(place, { cost, moves: reached.moves, place: { col: cursor.col, row: cursor.row } });
         }
         for (const kind of chained) {
           this.offerChain(cursor, reached, kind);
         }
         for (const moves of [direct, finds[cursor.row] ?? []]) {
           for (const move of moves) {
-            this.offer(applyMotion(this.lines, cursor, move.motion).cursor, reached, move.keys);
+            this.offer(applyMotion(this._lines, cursor, move.motion).cursor, reached, move.keys);
           }
         }
       }
     }
-    return this.routes;
+    return this._routes;
   }
 }
