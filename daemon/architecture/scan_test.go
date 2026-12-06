@@ -201,6 +201,29 @@ func TestGeneratedCodeIsNotPartOfTheStructure(t *testing.T) {
 	}
 }
 
+func TestAScriptTestHelperIsNotPartOfTheStructure(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"web/src/lib/id.ts":      "export const id = 1;\n",
+		"web/src/page.ts":        "import { id } from './lib/id.js';\n\nexport const shown = id;\n",
+		"e2e/support.ts":         "import { rig } from './rig.js';\n\nexport const tested = rig;\n",
+		"e2e/rig.ts":             "import type { Rig } from './types/e2e.types.js';\n\nexport const rig: Rig = { id: 1 };\n",
+		"e2e/build.ts":           "export const built = 1;\n",
+		"e2e/types/e2e.types.ts": "export type Rig = { id: number };\n",
+		"e2e/session.test.ts":    "import { tested } from './support.js';\n\nexport const run = tested;\n",
+	})
+	facts := scan(t, host, folder)
+	seen := map[string]bool{}
+	for _, each := range facts.Folders {
+		seen[each.Path] = true
+	}
+	if seen["e2e"] || seen["e2e/types"] {
+		t.Fatal("the tests' helpers are part of the structure")
+	}
+	if !seen["web/src/lib"] {
+		t.Fatal("a library the project uses is not part of the structure")
+	}
+}
+
 func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod": "module example.test\n\ngo 1.27\n",

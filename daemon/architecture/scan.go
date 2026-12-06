@@ -40,6 +40,8 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 	for _, name := range read.order {
 		state.read(ctx, host, name)
 	}
+	state.readTests(ctx, host)
+	state.markTestFiles()
 	support := state.removeTestSupport()
 	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
 	state.facts.Complex = mostComplex(state.functions)
@@ -53,10 +55,11 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 // sourceRead is the source files a scan reads, the test files it counts, whether there were more than it reads, and
 // the order the files are read in.
 type sourceRead struct {
-	files   map[string]string
-	tests   map[string]int
-	order   []string
-	stopped bool
+	files     map[string]string
+	testFiles map[string]string
+	tests     map[string]int
+	order     []string
+	stopped   bool
 }
 
 // sourceFiles lists the project's source files under folder: the ones that make its structure, and its test files.
@@ -70,13 +73,14 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 		listed = listed[:maxFiles]
 	}
 	paths := host.Paths()
-	read := sourceRead{files: map[string]string{}, tests: map[string]int{}, stopped: stopped}
+	read := sourceRead{files: map[string]string{}, testFiles: map[string]string{}, tests: map[string]int{}, stopped: stopped}
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
 		if _, known := languages[strings.ToLower(path.Ext(name))]; !known {
 			continue
 		}
 		if isTest(name) {
+			read.testFiles[name] = file
 			read.tests[dirOf(name)]++
 			continue
 		}
@@ -90,35 +94,41 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 // scanState is what one scan reads while it walks the files: what each folder holds, what reaches into what, and what
 // the analyses read beyond the graph.
 type scanState struct {
-	facts       Facts
-	scanned     map[string]string
-	prefix      string
-	holds       map[string]bool
-	files       map[string]int
-	lines       map[string]int
-	entries     map[string]bool
-	uses        map[string]map[string]bool
-	fileUses    map[string][]string
-	functions   []Function
-	supportUses map[string]bool
-	supportSeen map[string]bool
-	normal      map[string]bool
+	facts        Facts
+	scanned      map[string]string
+	testFiles    map[string]string
+	prefix       string
+	holds        map[string]bool
+	files        map[string]int
+	lines        map[string]int
+	entries      map[string]bool
+	uses         map[string]map[string]bool
+	fileUses     map[string][]string
+	testFileUses map[string]bool
+	normalFiles  map[string][]string
+	functions    []Function
+	supportUses  map[string]bool
+	supportSeen  map[string]bool
+	normal       map[string]bool
 }
 
 func newScanState(read sourceRead, prefix string) *scanState {
 	return &scanState{
-		facts:       Facts{Read: map[string]int{}, Stopped: read.stopped},
-		scanned:     read.files,
-		prefix:      prefix,
-		holds:       map[string]bool{},
-		files:       map[string]int{},
-		lines:       map[string]int{},
-		entries:     map[string]bool{},
-		uses:        map[string]map[string]bool{},
-		fileUses:    map[string][]string{},
-		supportUses: map[string]bool{},
-		supportSeen: map[string]bool{},
-		normal:      map[string]bool{},
+		facts:        Facts{Read: map[string]int{}, Stopped: read.stopped},
+		scanned:      read.files,
+		testFiles:    read.testFiles,
+		prefix:       prefix,
+		holds:        map[string]bool{},
+		files:        map[string]int{},
+		lines:        map[string]int{},
+		entries:      map[string]bool{},
+		uses:         map[string]map[string]bool{},
+		fileUses:     map[string][]string{},
+		testFileUses: map[string]bool{},
+		normalFiles:  map[string][]string{},
+		supportUses:  map[string]bool{},
+		supportSeen:  map[string]bool{},
+		normal:       map[string]bool{},
 	}
 }
 
@@ -143,11 +153,111 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 		return
 	}
 	s.normal[own] = true
+	s.normalFiles[own] = append(s.normalFiles[own], name)
 	s.files[own]++
 	s.lines[own] += strings.Count(string(text), "\n") + 1
 	s.entries[own] = s.entries[own] || entry || isEntryFile(name)
 	s.addFunctions(own, declared)
 	s.addUses(name, own, imports)
+}
+
+// readTests reads the tests' own imports: a file only they reach is a helper of theirs, as one importing testing is.
+func (s *scanState) readTests(ctx context.Context, host hosts.Host) {
+	for name, file := range s.testFiles {
+		if strings.HasSuffix(name, ".go") {
+			continue
+		}
+		text, err := host.ReadFile(ctx, file)
+		if err != nil || len(text) > maxFileBytes {
+			continue
+		}
+		imports, _, _ := readFile(name, string(text))
+		own := dirOf(name)
+		for _, spec := range imports {
+			if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" && target != name {
+				s.testFileUses[target] = true
+			}
+		}
+	}
+}
+
+// markTestFiles drops the folders whose files are all test code: the tests', the helpers they import, and what those
+// helpers import in their turn.
+func (s *scanState) markTestFiles() {
+	support := supportFiles(s.fileUses, s.testFileUses)
+	for folder, files := range s.normalFiles {
+		if slices.ContainsFunc(files, func(name string) bool { return !support[name] }) {
+			s.normal[folder] = true
+			continue
+		}
+		delete(s.normal, folder)
+		s.supportSeen[folder] = true
+	}
+	// A script folder that holds tests and nothing of the project reaches into is the tests' own: its scripts are theirs too.
+	for folder := range s.holds {
+		if s.entries[folder] || !s.folderHasScriptTest(folder) || s.folderUsed(folder) {
+			continue
+		}
+		delete(s.normal, folder)
+		s.supportSeen[folder] = true
+	}
+}
+
+func (s *scanState) folderHasScriptTest(folder string) bool {
+	for name := range s.testFiles {
+		if dirOf(name) == folder && !strings.HasSuffix(name, ".go") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *scanState) folderUsed(folder string) bool {
+	for _, targets := range s.uses {
+		if targets[folder] {
+			return true
+		}
+	}
+	return false
+}
+
+// supportFiles is the files test code alone reaches: those a test file imports, and what those import in their turn.
+func supportFiles(fileUses map[string][]string, testFiles map[string]bool) map[string]bool {
+	users := map[string][]string{}
+	for file, targets := range fileUses {
+		for _, target := range targets {
+			users[target] = append(users[target], file)
+		}
+	}
+	candidates := map[string]bool{}
+	for file := range testFiles {
+		candidates[file] = true
+	}
+	support := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for file := range candidates {
+			if support[file] || !onlySupportFiles(users[file], support) {
+				continue
+			}
+			support[file] = true
+			changed = true
+			for _, target := range fileUses[file] {
+				candidates[target] = true
+			}
+		}
+	}
+	return support
+}
+
+// onlySupportFiles tells whether every user of a file is test code, which leaves no part of the project using it.
+func onlySupportFiles(users []string, support map[string]bool) bool {
+	for _, user := range users {
+		if !support[user] {
+			return false
+		}
+	}
+	return true
 }
 
 // markSupportUses is what test code reaches into: a folder it alone uses is not part of the structure.
@@ -419,7 +529,25 @@ func resolveFile(own, spec, prefix string, scanned map[string]string) string {
 			return candidate
 		}
 	}
+	// TypeScript names the file it imports with a script extension: `./rig.js` is `rig.ts` in the tree.
+	if script := withoutScriptExtension(target); script != target {
+		for _, candidate := range candidates(script) {
+			if _, ok := scanned[candidate]; ok {
+				return candidate
+			}
+		}
+	}
 	return ""
+}
+
+// withoutScriptExtension is a path as a script import writes it, without the `.js` its file is compiled to.
+func withoutScriptExtension(target string) string {
+	for _, extension := range []string{".js", ".jsx", ".mjs", ".cjs"} {
+		if trimmed, ok := strings.CutSuffix(target, extension); ok {
+			return trimmed
+		}
+	}
+	return target
 }
 
 // folderOf is the folder a path in the project's root names, empty when it leaves the project.
