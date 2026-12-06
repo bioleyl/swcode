@@ -32,118 +32,178 @@ var languages = map[string]string{
 // `testing`) and the folders only such helpers use: a test's reach is not the project's structure.
 func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts, error) {
 	prefix := modulePrefix(ctx, host, workspace)
-	listed, err := host.ListFiles(ctx, folder, "**/*", maxFiles+1)
+	read, err := sourceFiles(ctx, host, folder)
 	if err != nil {
 		return Facts{}, err
+	}
+	state := newScanState(read, prefix)
+	for _, name := range read.order {
+		state.read(ctx, host, name)
+	}
+	support := state.removeTestSupport()
+	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
+	state.facts.Complex = mostComplex(state.functions)
+	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
+	if folder == workspace {
+		state.facts.Together = together(ctx, host, workspace, state.facts.Folders)
+	}
+	return state.facts, nil
+}
+
+// sourceRead is the source files a scan reads, the test files it counts, whether there were more than it reads, and
+// the order the files are read in.
+type sourceRead struct {
+	files   map[string]string
+	tests   map[string]int
+	order   []string
+	stopped bool
+}
+
+// sourceFiles lists the project's source files under folder: the ones that make its structure, and its test files.
+func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRead, error) {
+	listed, err := host.ListFiles(ctx, folder, "**/*", maxFiles+1)
+	if err != nil {
+		return sourceRead{}, err
 	}
 	stopped := len(listed) > maxFiles
 	if stopped {
 		listed = listed[:maxFiles]
 	}
 	paths := host.Paths()
-	scanned := map[string]string{}
-	tests := map[string]int{}
-	order := []string{}
+	read := sourceRead{files: map[string]string{}, tests: map[string]int{}, stopped: stopped}
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
 		if _, known := languages[strings.ToLower(path.Ext(name))]; !known {
 			continue
 		}
 		if isTest(name) {
-			tests[dirOf(name)]++
+			read.tests[dirOf(name)]++
 			continue
 		}
-		scanned[name] = file
-		order = append(order, name)
+		read.files[name] = file
+		read.order = append(read.order, name)
 	}
-	slices.Sort(order)
+	slices.Sort(read.order)
+	return read, nil
+}
 
-	facts := Facts{Read: map[string]int{}, Skipped: 0, Stopped: stopped}
-	holds := map[string]bool{}
-	files := map[string]int{}
-	lines := map[string]int{}
-	entries := map[string]bool{}
-	uses := map[string]map[string]bool{}
-	fileUses := map[string][]string{}
-	functions := []Function{}
-	// supportUses are the folders test code reaches into, and supportSeen the folders that hold test code only; normal
-	// are the folders that hold a file of the project's own.
-	supportUses := map[string]bool{}
-	supportSeen := map[string]bool{}
-	normal := map[string]bool{}
-	for _, name := range order {
-		own := dirOf(name)
-		holds[own] = true
-		facts.Read[languages[strings.ToLower(path.Ext(name))]]++
-		text, err := host.ReadFile(ctx, scanned[name])
-		if err != nil || len(text) > maxFileBytes {
-			files[own]++
-			facts.Skipped++
-			continue
-		}
-		imports, entry, declared := readFile(name, string(text))
-		if generatedFile(name, string(text)) {
-			continue
-		}
-		if testCode(imports) {
-			supportSeen[own] = true
-			for _, spec := range imports {
-				if target := resolve(own, spec, prefix, scanned); target != "" && target != own {
-					supportUses[target] = true
-				}
-			}
-			continue
-		}
-		normal[own] = true
-		files[own]++
-		lines[own] += strings.Count(string(text), "\n") + 1
-		entries[own] = entries[own] || entry || isEntryFile(name)
-		for _, function := range declared {
-			if function.Points < complexPoints {
-				continue
-			}
-			functions = append(functions, Function{Folder: own, Name: function.Name, Line: function.Line, Points: function.Points})
-		}
-		for _, spec := range imports {
-			// The files of one folder reach into each other without making an edge of the folders, so the files are
-			// read before what a folder reaches into is known.
-			if file := resolveFile(own, spec, prefix, scanned); file != "" && file != name {
-				fileUses[name] = append(fileUses[name], file)
-			}
-			target := resolve(own, spec, prefix, scanned)
-			if target == "" || target == own {
-				continue
-			}
-			if uses[own] == nil {
-				uses[own] = map[string]bool{}
-			}
-			uses[own][target] = true
+// scanState is what one scan reads while it walks the files: what each folder holds, what reaches into what, and what
+// the analyses read beyond the graph.
+type scanState struct {
+	facts       Facts
+	scanned     map[string]string
+	prefix      string
+	holds       map[string]bool
+	files       map[string]int
+	lines       map[string]int
+	entries     map[string]bool
+	uses        map[string]map[string]bool
+	fileUses    map[string][]string
+	functions   []Function
+	supportUses map[string]bool
+	supportSeen map[string]bool
+	normal      map[string]bool
+}
+
+func newScanState(read sourceRead, prefix string) *scanState {
+	return &scanState{
+		facts:       Facts{Read: map[string]int{}, Stopped: read.stopped},
+		scanned:     read.files,
+		prefix:      prefix,
+		holds:       map[string]bool{},
+		files:       map[string]int{},
+		lines:       map[string]int{},
+		entries:     map[string]bool{},
+		uses:        map[string]map[string]bool{},
+		fileUses:    map[string][]string{},
+		supportUses: map[string]bool{},
+		supportSeen: map[string]bool{},
+		normal:      map[string]bool{},
+	}
+}
+
+// read is one source file: what its folder holds, what it reaches into, and what its functions decide.
+func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
+	own := dirOf(name)
+	s.holds[own] = true
+	s.facts.Read[languages[strings.ToLower(path.Ext(name))]]++
+	text, err := host.ReadFile(ctx, s.scanned[name])
+	if err != nil || len(text) > maxFileBytes {
+		s.files[own]++
+		s.facts.Skipped++
+		return
+	}
+	imports, entry, declared := readFile(name, string(text))
+	if generatedFile(name, string(text)) {
+		return
+	}
+	if testCode(imports) {
+		s.supportSeen[own] = true
+		s.markSupportUses(own, imports)
+		return
+	}
+	s.normal[own] = true
+	s.files[own]++
+	s.lines[own] += strings.Count(string(text), "\n") + 1
+	s.entries[own] = s.entries[own] || entry || isEntryFile(name)
+	s.addFunctions(own, declared)
+	s.addUses(name, own, imports)
+}
+
+// markSupportUses is what test code reaches into: a folder it alone uses is not part of the structure.
+func (s *scanState) markSupportUses(own string, imports []string) {
+	for _, spec := range imports {
+		if target := resolve(own, spec, s.prefix, s.scanned); target != "" && target != own {
+			s.supportUses[target] = true
 		}
 	}
-	// A helper the tests import is no part of the project's structure, nor is a folder only such helpers use.
-	support := testSupport(normal, supportSeen, uses, supportUses)
+}
+
+func (s *scanState) addFunctions(own string, declared []functionRead) {
+	for _, function := range declared {
+		if function.Points < complexPoints {
+			continue
+		}
+		s.functions = append(s.functions, Function{Folder: own, Name: function.Name, Line: function.Line, Points: function.Points})
+	}
+}
+
+func (s *scanState) addUses(name, own string, imports []string) {
+	for _, spec := range imports {
+		// The files of one folder reach into each other without making an edge of the folders, so the files are
+		// read before what a folder reaches into is known.
+		if file := resolveFile(own, spec, s.prefix, s.scanned); file != "" && file != name {
+			s.fileUses[name] = append(s.fileUses[name], file)
+		}
+		target := resolve(own, spec, s.prefix, s.scanned)
+		if target == "" || target == own {
+			continue
+		}
+		if s.uses[own] == nil {
+			s.uses[own] = map[string]bool{}
+		}
+		s.uses[own][target] = true
+	}
+}
+
+// removeTestSupport drops the folders that are test code only, with their files and functions, from the structure.
+func (s *scanState) removeTestSupport() map[string]bool {
+	support := testSupport(s.normal, s.supportSeen, s.uses, s.supportUses)
 	for folder := range support {
-		delete(holds, folder)
-		delete(files, folder)
-		delete(lines, folder)
-		delete(tests, folder)
-		delete(entries, folder)
-		delete(uses, folder)
+		delete(s.holds, folder)
+		delete(s.files, folder)
+		delete(s.lines, folder)
+		delete(s.entries, folder)
+		delete(s.uses, folder)
 	}
 	// A folder whose every file is generated, and none of the project's own, is no part of the structure either.
-	for folder := range holds {
-		if files[folder] == 0 && tests[folder] == 0 {
-			delete(holds, folder)
+	for folder := range s.holds {
+		if s.files[folder] == 0 {
+			delete(s.holds, folder)
 		}
 	}
-	functions = slices.DeleteFunc(functions, func(function Function) bool { return support[function.Folder] })
-	facts.Folders = foldersOf(uses, holds, files, lines, tests, entries)
-	facts.Complex = mostComplex(functions)
-	facts.FileCircles = stronglyConnected(withoutFolders(fileUses, support))
-	if folder == workspace {
-		facts.Together = together(ctx, host, workspace, facts.Folders)
-	}
-	return facts, nil
+	s.functions = slices.DeleteFunc(s.functions, func(function Function) bool { return support[function.Folder] })
+	return support
 }
 
 // readFile is what a source file holds: what it imports, whether it is a way into the project, and what each of its
