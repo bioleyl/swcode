@@ -297,52 +297,65 @@ func (s *Service) ForgetProject(projectID string) {
 	s.change()
 }
 
-// GraphProblem says why a workflow cannot run, or nothing when it can: one Start, one End, every step reached from
-// Start, and a way for every role to go on. A role may lead to several steps, and a loop may come back; a step chooses
-// its output. Start and End run no session: Start hands the brief to its one step, End finishes the run.
-func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) string {
-	if len(steps) == 0 {
-		return "A workflow needs at least one step."
-	}
-	stepOf := map[string]protocol.WorkflowStep{}
-	var start, finish *protocol.WorkflowStep
+// stepsRead is what reading the steps found, or why they cannot run.
+type stepsRead struct {
+	stepOf map[string]protocol.WorkflowStep
+	start  *protocol.WorkflowStep
+	finish *protocol.WorkflowStep
+}
+
+// readSteps reads the steps: each needs an id of its own, and the workflow one Start and one End.
+func readSteps(steps []protocol.WorkflowStep) (stepsRead, string) {
+	read := stepsRead{stepOf: map[string]protocol.WorkflowStep{}}
 	for index := range steps {
 		step := steps[index]
-		if step.ID == "" || stepOf[step.ID].ID != "" {
-			return "Each step needs an id of its own."
+		if step.ID == "" || read.stepOf[step.ID].ID != "" {
+			return stepsRead{}, "Each step needs an id of its own."
 		}
-		stepOf[step.ID] = step
+		read.stepOf[step.ID] = step
 		switch step.Kind {
 		case protocol.WorkflowStepKindStart:
-			if start != nil {
-				return "A workflow has one Start."
+			if read.start != nil {
+				return stepsRead{}, "A workflow has one Start."
 			}
-			start = &steps[index]
+			read.start = &steps[index]
 		case protocol.WorkflowStepKindEnd:
-			if finish != nil {
-				return "A workflow has one End."
+			if read.finish != nil {
+				return stepsRead{}, "A workflow has one End."
 			}
-			finish = &steps[index]
+			read.finish = &steps[index]
 		case protocol.WorkflowStepKindStep:
 			if step.Name == "" {
-				return "Each step needs a name."
+				return stepsRead{}, "Each step needs a name."
 			}
 			if step.Prompt == "" {
-				return fmt.Sprintf("The step %s needs what it has to do.", step.Name)
+				return stepsRead{}, fmt.Sprintf("The step %s needs what it has to do.", step.Name)
 			}
 		default:
-			return "Each step is a role, the Start or the End."
+			return stepsRead{}, "Each step is a role, the Start or the End."
 		}
 		if step.Kind != protocol.WorkflowStepKindStep && len(step.Exits) > 0 {
-			return "The Start and the End have no outputs."
+			return stepsRead{}, "The Start and the End have no outputs."
 		}
 	}
-	if start == nil || finish == nil {
-		return "A workflow needs one Start and one End."
+	return read, ""
+}
+
+// outputsOf is each step's outputs, by the step's id.
+func outputsOf(steps []protocol.WorkflowStep) map[string]map[string]bool {
+	outputs := map[string]map[string]bool{}
+	for _, step := range steps {
+		ids := map[string]bool{}
+		for _, exit := range step.Exits {
+			ids[exit.ID] = true
+		}
+		outputs[step.ID] = ids
 	}
-	startEdges := 0
-	outgoing := map[string]int{}
-	exits := map[string]map[string]bool{}
+	return outputs
+}
+
+// outputsProblem reads the outputs: each needs an id of its own and what it means.
+func outputsProblem(steps []protocol.WorkflowStep) string {
 	for _, step := range steps {
 		ids := map[string]bool{}
 		for _, exit := range step.Exits {
@@ -354,8 +367,13 @@ func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) 
 				return fmt.Sprintf("The output %s of %s needs a name and when it is taken.", exit.ID, step.Name)
 			}
 		}
-		exits[step.ID] = ids
 	}
+	return ""
+}
+
+// edgesProblem reads the edges: each joins two steps of the workflow, goes the right way, and leaves by an output
+// that exists.
+func edgesProblem(edges []protocol.WorkflowEdge, stepOf map[string]protocol.WorkflowStep, outputs map[string]map[string]bool) string {
 	for _, edge := range edges {
 		from, fromOK := stepOf[edge.From]
 		to, toOK := stepOf[edge.To]
@@ -371,9 +389,7 @@ func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) 
 		if from.Kind == protocol.WorkflowStepKindEnd {
 			return "The End goes nowhere."
 		}
-		outgoing[from.ID]++
 		if from.Kind == protocol.WorkflowStepKindStart {
-			startEdges++
 			if edge.Port != "" {
 				return "The Start has no outputs."
 			}
@@ -382,31 +398,45 @@ func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) 
 			}
 			continue
 		}
-		if len(from.Exits) > 0 {
-			if edge.Port == "" {
-				return fmt.Sprintf("The edge from %s leaves by no output: choose one of its outputs.", from.Name)
-			}
-			if !exits[from.ID][edge.Port] {
+		if len(from.Exits) == 0 {
+			if edge.Port != "" {
 				return fmt.Sprintf("The step %s has no output %s.", from.Name, edge.Port)
 			}
-		} else if edge.Port != "" {
+			continue
+		}
+		if edge.Port == "" {
+			return fmt.Sprintf("The edge from %s leaves by no output: choose one of its outputs.", from.Name)
+		}
+		if !outputs[from.ID][edge.Port] {
 			return fmt.Sprintf("The step %s has no output %s.", from.Name, edge.Port)
+		}
+	}
+	return ""
+}
+
+// flowProblem reads how the edges leave each step: one from the Start, none from the End, and one edge per output.
+func flowProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge, stepOf map[string]protocol.WorkflowStep, finish protocol.WorkflowStep) string {
+	startEdges := 0
+	for _, edge := range edges {
+		if stepOf[edge.From].Kind == protocol.WorkflowStepKindStart {
+			startEdges++
 		}
 	}
 	if startEdges != 1 {
 		return "The Start leads to one step."
 	}
-	if outgoing[finish.ID] > 0 {
+	if outgoingCount(edges, finish.ID) > 0 {
 		return "The End goes nowhere."
 	}
+	outputs := outputsOf(steps)
 	for _, step := range steps {
-		if step.Kind == protocol.WorkflowStepKindStep && outgoing[step.ID] == 0 {
+		if step.Kind == protocol.WorkflowStepKindStep && outgoingCount(edges, step.ID) == 0 {
 			return fmt.Sprintf("The step %s goes nowhere: give it an output, or an edge to the End.", step.Name)
 		}
-		if step.Kind == protocol.WorkflowStepKindStep && len(step.Exits) == 0 && outgoing[step.ID] > 1 {
+		if step.Kind == protocol.WorkflowStepKindStep && len(step.Exits) == 0 && outgoingCount(edges, step.ID) > 1 {
 			return fmt.Sprintf("The step %s goes several ways: give it outputs.", step.Name)
 		}
-		for exitID := range exits[step.ID] {
+		for exitID := range outputs[step.ID] {
 			used := 0
 			for _, edge := range edges {
 				if edge.From == step.ID && edge.Port == exitID {
@@ -421,6 +451,11 @@ func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) 
 			}
 		}
 	}
+	return ""
+}
+
+// reachProblem reads whether every step is reached from the Start.
+func reachProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge, start, finish protocol.WorkflowStep) string {
 	after := map[string][]string{}
 	for _, edge := range edges {
 		after[edge.From] = append(after[edge.From], edge.To)
@@ -444,6 +479,32 @@ func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) 
 		return "Every step is reached from the Start: one of them is off the path."
 	}
 	return ""
+}
+
+// GraphProblem says why a workflow cannot run, or nothing when it can: one Start, one End, every step reached from
+// Start, and a way for every role to go on. A role may lead to several steps, and a loop may come back; a step chooses
+// its output. Start and End run no session: Start hands the brief to its one step, End finishes the run.
+func GraphProblem(steps []protocol.WorkflowStep, edges []protocol.WorkflowEdge) string {
+	if len(steps) == 0 {
+		return "A workflow needs at least one step."
+	}
+	read, problem := readSteps(steps)
+	if problem != "" {
+		return problem
+	}
+	if read.start == nil || read.finish == nil {
+		return "A workflow needs one Start and one End."
+	}
+	if problem = outputsProblem(steps); problem != "" {
+		return problem
+	}
+	if problem = edgesProblem(edges, read.stepOf, outputsOf(steps)); problem != "" {
+		return problem
+	}
+	if problem = flowProblem(steps, edges, read.stepOf, *read.finish); problem != "" {
+		return problem
+	}
+	return reachProblem(steps, edges, *read.start, *read.finish)
 }
 
 func outgoingCount(edges []protocol.WorkflowEdge, stepID string) int {

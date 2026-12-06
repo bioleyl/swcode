@@ -169,6 +169,144 @@ export const emptyWorkflow = (): WorkflowDraft => ({
   ],
 });
 
+/** The outputs a step declares: each needs an id of its own and what it means. */
+const outputsProblem = (steps: readonly WorkflowStep[]): string => {
+  for (const step of steps) {
+    const ids = new Set<string>();
+    for (const exit of step.exits) {
+      if (exit.id === '' || ids.has(exit.id)) {
+        return `The step ${step.name} has two outputs with one id.`;
+      }
+      ids.add(exit.id);
+      if (exit.label.trim() === '' || exit.when.trim() === '') {
+        return `The output ${exit.id} of ${step.name} needs a name and when it is taken.`;
+      }
+    }
+  }
+  return '';
+};
+
+/** Each edge joins two steps of the workflow, goes the right way, and leaves by an output that exists. */
+const edgesProblem = (
+  steps: readonly WorkflowStep[],
+  edges: readonly WorkflowEdge[],
+  stepOf: ReadonlyMap<string, WorkflowStep>
+): string => {
+  const exits = new Map<string, Set<string>>();
+  for (const step of steps) {
+    exits.set(step.id, new Set(step.exits.map((exit) => exit.id)));
+  }
+  for (const edge of edges) {
+    const from = stepOf.get(edge.from);
+    const to = stepOf.get(edge.to);
+    if (from === undefined || to === undefined) {
+      return 'An edge joins a step that is not in the workflow.';
+    }
+    if (edge.from === edge.to) {
+      return 'A step cannot hand its work to itself.';
+    }
+    if (to.kind === 'start') {
+      return 'The Start takes no edge leading to it.';
+    }
+    if (from.kind === 'end') {
+      return 'The End goes nowhere.';
+    }
+    if (from.kind === 'start') {
+      if (edge.port !== undefined && edge.port !== '') {
+        return 'The Start has no outputs.';
+      }
+      if (to.kind === 'end') {
+        return 'The Start leads to a step, not to the End.';
+      }
+      continue;
+    }
+    if (from.exits.length === 0) {
+      if (edge.port !== undefined && edge.port !== '') {
+        return `The step ${from.name} has no output ${edge.port}.`;
+      }
+      continue;
+    }
+    if (edge.port === undefined || edge.port === '') {
+      return `The edge from ${from.name} leaves by no output: choose one of its outputs.`;
+    }
+    if (!exits.get(from.id)?.has(edge.port)) {
+      return `The step ${from.name} has no output ${edge.port}.`;
+    }
+  }
+  return '';
+};
+
+/** How the edges leave each step: one from the Start, none from the End, and one edge per output. */
+const flowProblem = (
+  steps: readonly WorkflowStep[],
+  edges: readonly WorkflowEdge[],
+  stepOf: ReadonlyMap<string, WorkflowStep>,
+  finish: WorkflowStep
+): string => {
+  const startEdges = edges.filter((edge) => stepOf.get(edge.from)?.kind === 'start').length;
+  if (startEdges !== 1) {
+    return 'The Start leads to one step.';
+  }
+  const outgoing = new Map<string, number>();
+  for (const edge of edges) {
+    outgoing.set(edge.from, (outgoing.get(edge.from) ?? 0) + 1);
+  }
+  if ((outgoing.get(finish.id) ?? 0) > 0) {
+    return 'The End goes nowhere.';
+  }
+  for (const step of steps) {
+    if (step.kind === 'step') {
+      if ((outgoing.get(step.id) ?? 0) === 0) {
+        return `The step ${step.name} goes nowhere: give it an output, or an edge to the End.`;
+      }
+      if (step.exits.length === 0 && (outgoing.get(step.id) ?? 0) > 1) {
+        return `The step ${step.name} goes several ways: give it outputs.`;
+      }
+    }
+    for (const exit of step.exits) {
+      const used = edges.filter((edge) => edge.from === step.id && edge.port === exit.id).length;
+      if (used === 0) {
+        return `The output ${exit.id} of ${step.name} has no edge: it goes to one step.`;
+      }
+      if (used > 1) {
+        return `The output ${exit.id} of ${step.name} has ${used} edges: it goes to one step only.`;
+      }
+    }
+  }
+  return '';
+};
+
+/** Every step is reached from the Start. */
+const reachProblem = (
+  steps: readonly WorkflowStep[],
+  edges: readonly WorkflowEdge[],
+  start: WorkflowStep,
+  finish: WorkflowStep
+): string => {
+  const after = new Map<string, string[]>();
+  for (const edge of edges) {
+    after.set(edge.from, [...(after.get(edge.from) ?? []), edge.to]);
+  }
+  const seen = new Set<string>([start.id]);
+  const queue = [start.id];
+  while (queue.length > 0) {
+    const at = queue.shift() ?? '';
+    for (const next of after.get(at) ?? []) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  if (!seen.has(finish.id)) {
+    return 'The End is not reached: give a step an output that leads to the End.';
+  }
+  if (seen.size !== steps.length) {
+    return 'Every step is reached from the Start: one of them is off the path.';
+  }
+  return '';
+};
+
 /** Why a workflow cannot run, or nothing when it can: the same checks the daemon makes. */
 export function graphProblem(steps: readonly WorkflowStep[], edges: readonly WorkflowEdge[]): string {
   if (steps.length === 0) {
@@ -209,104 +347,10 @@ export function graphProblem(steps: readonly WorkflowStep[], edges: readonly Wor
   if (start === undefined || finish === undefined) {
     return 'A workflow needs one Start and one End.';
   }
-  const exits = new Map<string, Set<string>>();
-  for (const step of steps) {
-    const ids = new Set<string>();
-    for (const exit of step.exits) {
-      if (exit.id === '' || ids.has(exit.id)) {
-        return `The step ${step.name} has two outputs with one id.`;
-      }
-      ids.add(exit.id);
-      if (exit.label.trim() === '' || exit.when.trim() === '') {
-        return `The output ${exit.id} of ${step.name} needs a name and when it is taken.`;
-      }
-    }
-    exits.set(step.id, ids);
-  }
-  let startEdges = 0;
-  const outgoing = new Map<string, number>();
-  for (const edge of edges) {
-    const from = stepOf.get(edge.from);
-    const to = stepOf.get(edge.to);
-    if (from === undefined || to === undefined) {
-      return 'An edge joins a step that is not in the workflow.';
-    }
-    if (edge.from === edge.to) {
-      return 'A step cannot hand its work to itself.';
-    }
-    if (to.kind === 'start') {
-      return 'The Start takes no edge leading to it.';
-    }
-    if (from.kind === 'end') {
-      return 'The End goes nowhere.';
-    }
-    outgoing.set(from.id, (outgoing.get(from.id) ?? 0) + 1);
-    if (from.kind === 'start') {
-      startEdges++;
-      if (edge.port !== undefined && edge.port !== '') {
-        return 'The Start has no outputs.';
-      }
-      if (to.kind === 'end') {
-        return 'The Start leads to a step, not to the End.';
-      }
-      continue;
-    }
-    if (from.exits.length > 0) {
-      if (edge.port === undefined || edge.port === '') {
-        return `The edge from ${from.name} leaves by no output: choose one of its outputs.`;
-      }
-      if (!exits.get(from.id)?.has(edge.port)) {
-        return `The step ${from.name} has no output ${edge.port}.`;
-      }
-    } else if (edge.port !== undefined && edge.port !== '') {
-      return `The step ${from.name} has no output ${edge.port}.`;
-    }
-  }
-  if (startEdges !== 1) {
-    return 'The Start leads to one step.';
-  }
-  if ((outgoing.get(finish.id) ?? 0) > 0) {
-    return 'The End goes nowhere.';
-  }
-  for (const step of steps) {
-    if (step.kind === 'step') {
-      if ((outgoing.get(step.id) ?? 0) === 0) {
-        return `The step ${step.name} goes nowhere: give it an output, or an edge to the End.`;
-      }
-      if (step.exits.length === 0 && (outgoing.get(step.id) ?? 0) > 1) {
-        return `The step ${step.name} goes several ways: give it outputs.`;
-      }
-    }
-    for (const exit of step.exits) {
-      const used = edges.filter((edge) => edge.from === step.id && edge.port === exit.id).length;
-      if (used === 0) {
-        return `The output ${exit.id} of ${step.name} has no edge: it goes to one step.`;
-      }
-      if (used > 1) {
-        return `The output ${exit.id} of ${step.name} has ${used} edges: it goes to one step only.`;
-      }
-    }
-  }
-  const after = new Map<string, string[]>();
-  for (const edge of edges) {
-    after.set(edge.from, [...(after.get(edge.from) ?? []), edge.to]);
-  }
-  const seen = new Set<string>([start.id]);
-  const queue = [start.id];
-  while (queue.length > 0) {
-    const at = queue.shift() ?? '';
-    for (const next of after.get(at) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  if (!seen.has(finish.id)) {
-    return 'The End is not reached: give a step an output that leads to the End.';
-  }
-  if (seen.size !== steps.length) {
-    return 'Every step is reached from the Start: one of them is off the path.';
-  }
-  return '';
+  return (
+    outputsProblem(steps)
+    || edgesProblem(steps, edges, stepOf)
+    || flowProblem(steps, edges, stepOf, finish)
+    || reachProblem(steps, edges, start, finish)
+  );
 }
