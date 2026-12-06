@@ -116,6 +116,15 @@ var analyses = map[string]analysis{
 // problems is what the structure does that is worth a decision, by the analyses the project reads, in the order the
 // page lists them.
 func (f Facts) problems(choices Choices) []Problem {
+	found := f.allProblems(choices)
+	if len(found) > listedProblems {
+		return found[:listedProblems]
+	}
+	return found
+}
+
+// allProblems is every problem the structure has, listed or not.
+func (f Facts) allProblems(choices Choices) []Problem {
 	found := []Problem{}
 	for _, rule := range choices.Read() {
 		find, known := analyses[rule.ID]
@@ -123,9 +132,6 @@ func (f Facts) problems(choices Choices) []Problem {
 			continue
 		}
 		found = append(found, find(f, choices)...)
-	}
-	if len(found) > listedProblems {
-		return found[:listedProblems]
 	}
 	return found
 }

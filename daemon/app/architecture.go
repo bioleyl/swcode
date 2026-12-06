@@ -146,7 +146,7 @@ func viewOf(stored architecture.Kept) protocol.ArchitectureView {
 	for _, rule := range architecture.Rules() {
 		rules = append(rules, protocol.ArchitectureRule{ID: rule.ID, Label: rule.Label, Said: rule.Said, On: stored.Choices.On(rule.ID)})
 	}
-	view := protocol.ArchitectureView{Folders: folders, Layers: stored.Choices.Layers, Problems: problems, Rules: rules}
+	view := protocol.ArchitectureView{Folders: folders, Layers: stored.Choices.Layers, More: stored.More(), Problems: problems, Rules: rules}
 	if !stored.Derived.IsZero() {
 		// The page parses the protocol's datetimes, which are written as JavaScript writes them: UTC and a Z.
 		view.Derived = protocol.Timestamp(stored.Derived)

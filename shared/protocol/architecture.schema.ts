@@ -62,6 +62,8 @@ export const ArchitectureViewSchema = z.object({
   folders: z.array(ArchitectureFolderSchema).default([]),
   // The order of the layers the project declares, as it wrote them: one layer per line.
   layers: z.array(z.string()).default([]),
+  // Whether the structure has more problems than the report lists.
+  more: z.boolean().default(false),
   problem: z.string().optional(),
   problems: z.array(ArchitectureProblemSchema).default([]),
   rules: z.array(ArchitectureRuleSchema).default([]),

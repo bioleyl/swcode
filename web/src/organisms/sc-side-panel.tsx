@@ -32,8 +32,8 @@ const ESCAPE = 'Escape';
 const NOT_READ = 'Not read yet.';
 
 /** A section's count, as the badge of its heading: no badge while there is nothing inside it. */
-const count = (badge: JlBadge, inside: number): void => {
-  badge.label.set(inside === 0 ? '' : String(inside));
+const count = (badge: JlBadge, inside: number, more = false): void => {
+  badge.label.set(inside === 0 ? '' : `${inside}${more ? '+' : ''}`);
   badge.hidden = inside === 0;
 };
 
@@ -436,7 +436,7 @@ export class ScSidePanel extends ScElement {
     if (view === undefined) {
       return;
     }
-    count(this._refs.architectureCount, view.problems.length);
+    count(this._refs.architectureCount, view.problems.length, view.more);
     this._refs.architectureWhen.textContent =
       view.derived === undefined ? NOT_READ : `Read on ${dayOf(view.derived)} · ${view.folders.length} folders`;
     const labels = new Map(view.rules.map((rule) => [rule.id, rule.label]));

@@ -55,6 +55,9 @@ type Kept struct {
 // Problems are what the structure does that is worth a decision, by the analyses the project reads.
 func (k Kept) Problems() []Problem { return k.Facts.problems(k.Choices) }
 
+// More tells whether the structure has more problems than the report lists.
+func (k Kept) More() bool { return len(k.Facts.allProblems(k.Choices)) > listedProblems }
+
 // Undecided are the problems the person has not made a decision on: what a turn's end tells them of.
 func (k Kept) Undecided() []Problem {
 	found := []Problem{}

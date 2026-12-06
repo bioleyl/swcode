@@ -730,6 +730,7 @@ type ArchitectureView struct {
 	Derived  string                `json:"derived,omitempty"`
 	Folders  []ArchitectureFolder  `json:"folders"`
 	Layers   []string              `json:"layers"`
+	More     bool                  `json:"more"`
 	Problem  string                `json:"problem,omitempty"`
 	Problems []ArchitectureProblem `json:"problems"`
 	Rules    []ArchitectureRule    `json:"rules"`
@@ -755,7 +756,7 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 
 func (v *ArchitectureView) UnmarshalJSON(data []byte) error {
 	type plain ArchitectureView
-	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, Problems: []ArchitectureProblem{}, Rules: []ArchitectureRule{}}
+	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Rules: []ArchitectureRule{}}
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}
