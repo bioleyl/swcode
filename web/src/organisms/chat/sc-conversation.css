@@ -189,20 +189,27 @@
 }
 
 .warning-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--jl-space-3);
   margin-top: 8px;
-  overflow-wrap: anywhere;
 }
 
-.warning-item strong {
+.warning-head {
+  display: flex;
+  align-items: center;
+  gap: var(--jl-space-3);
+}
+
+.warning-head strong {
   color: var(--jl-text);
 }
 
-.warning-item .fix {
+.warning-head .fix {
   flex: none;
   margin-left: auto;
+}
+
+.warning-said {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .queued {

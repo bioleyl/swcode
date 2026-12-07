@@ -887,17 +887,22 @@ export class ScConversation extends ScElement {
       </details>
     );
     for (const finding of findings) {
-      const item = (
-        <p class="warning-item">
-          <strong>{finding.label}</strong>: {finding.said} Suggest: {finding.suggest}
-        </p>
-      );
       const fix = createElement(JlButton, {
         attrs: { class: 'fix' },
         props: { hint: FIX_HINT, label: 'Fix it', size: 'sm', variant: 'ghost' },
       });
       fix.events.register('press', () => this.events.emit('fixArchitecture', finding));
-      item.append(fix);
+      const item = (
+        <div class="warning-item">
+          <div class="warning-head">
+            <strong>{finding.label}</strong>
+            {fix}
+          </div>
+          <p class="warning-said">
+            {finding.said} Suggest: {finding.suggest}
+          </p>
+        </div>
+      );
       row.append(item);
     }
     return row;
