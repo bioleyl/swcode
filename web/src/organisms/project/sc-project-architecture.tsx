@@ -19,12 +19,16 @@ const UNREACHABLE = 'The daemon did not answer.';
 const NOT_READ = 'Not read yet.';
 const LAYERS_HINT =
   'One layer per line, the first the layer that uses no other, and the folders of a layer by commas. An import that goes against it is a problem of the Layers analysis.';
-// The analysis whose order of layers the project declares, as the daemon names it.
+const FORBIDDEN_HINT =
+  'One rule per line, `from -> to`: a folder, or a prefix of one, that may not reach into the other. An import that matches one is a problem of the Forbidden dependencies analysis.';
+// The analysis whose order of layers the project declares, and the one whose forbidden dependencies it declares, as
+// the daemon names them.
 const LAYERING = 'layering';
+const FORBIDDEN = 'forbidden';
 
 /**
  * A project's architecture, in its Config › Architecture tab: which analyses the project reads, the order of the
- * layers it declares, and the button that reads the code again.
+ * layers it declares, the dependencies it forbids, and the button that reads the code again.
  */
 export class ScProjectArchitecture extends ScElement {
   static readonly selector = 'sc-project-architecture';
@@ -36,7 +40,10 @@ export class ScProjectArchitecture extends ScElement {
 
   private readonly _refs = this.useRefs((ref) => ({
     again: ref<JlButton>('.again'),
+    forbidden: ref('.forbidden'),
+    forbiddenInput: ref<JlTextarea>('.forbidden-input'),
     keep: ref<JlButton>('.keep-layers'),
+    keepForbidden: ref<JlButton>('.keep-forbidden'),
     layers: ref('.layers'),
     layersInput: ref<JlTextarea>('.layers-input'),
     problem: ref(JlAlert),
@@ -59,6 +66,12 @@ export class ScProjectArchitecture extends ScElement {
             </JlField>
             <JlButton class="keep-layers" label="Keep the layers" size="sm" />
           </div>
+          <div class="forbidden" hidden>
+            <JlField hint={FORBIDDEN_HINT} label="Forbidden dependencies">
+              <JlTextarea class="forbidden-input" rows={3} />
+            </JlField>
+            <JlButton class="keep-forbidden" label="Keep the forbidden dependencies" size="sm" />
+          </div>
         </JlLoadState>
       </JlCard>
     );
@@ -71,6 +84,7 @@ export class ScProjectArchitecture extends ScElement {
   onConnect(): void {
     this._refs.again.events.register('press', () => this.read(true));
     this._refs.keep.events.register('press', () => void this.choose({ layers: this.layersOf() }));
+    this._refs.keepForbidden.events.register('press', () => void this.choose({ forbidden: this.forbiddenOf() }));
     this.render();
   }
 
@@ -111,8 +125,10 @@ export class ScProjectArchitecture extends ScElement {
     this._refs.when.textContent =
       view.derived === undefined ? NOT_READ : `Read on ${dayOf(view.derived)} · ${view.folders.length} folders`;
     this._refs.rules.replaceChildren(...view.rules.map((rule) => this.rowOf(rule)));
-    this._refs.layers.hidden = !readsLayers(view.rules);
+    this._refs.layers.hidden = !readsRule(view.rules, LAYERING);
     this._refs.layersInput.value.set(view.layers.join('\n'));
+    this._refs.forbidden.hidden = !readsRule(view.rules, FORBIDDEN);
+    this._refs.forbiddenInput.value.set(view.forbidden.join('\n'));
   }
 
   /** One analysis and its switch: jlib's events do not bubble, so each switch knows its own analysis. */
@@ -143,10 +159,16 @@ export class ScProjectArchitecture extends ScElement {
   private layersOf(): string[] {
     return this._refs.layersInput.value.get().split('\n');
   }
+
+  /** The dependencies the person forbade, one per line, as the project keeps them. */
+  private forbiddenOf(): string[] {
+    return this._refs.forbiddenInput.value.get().split('\n');
+  }
 }
 
-/** Whether the project reads the analysis that needs an order of layers. */
-const readsLayers = (rules: ArchitectureRule[]): boolean => rules.some((rule) => rule.id === LAYERING && rule.on);
+/** Whether the project reads one analysis. */
+const readsRule = (rules: ArchitectureRule[], id: string): boolean =>
+  rules.some((rule) => rule.id === id && rule.on);
 
 /** A day as the report says it, in the reader's own way of writing one. */
 const dayOf = (derived: string): string => new Date(derived).toLocaleDateString();

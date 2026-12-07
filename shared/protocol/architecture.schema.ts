@@ -60,6 +60,8 @@ export type ArchitectureFinding = z.infer<typeof ArchitectureFindingSchema>;
 export const ArchitectureViewSchema = z.object({
   derived: z.iso.datetime().optional(),
   folders: z.array(ArchitectureFolderSchema).default([]),
+  // The dependencies the project forbade, as it wrote them: one `from -> to` per line, each a folder or a prefix.
+  forbidden: z.array(z.string()).default([]),
   // The order of the layers the project declares, as it wrote them: one layer per line.
   layers: z.array(z.string()).default([]),
   // Whether the structure has more problems than the report lists.
@@ -82,10 +84,11 @@ export const ArchitectureDecisionAskedSchema = z.object({
 export type ArchitectureDecisionAsked = z.infer<typeof ArchitectureDecisionAskedSchema>;
 
 /**
- * `POST /api/architecture/choice?project=<id>`: one analysis the project reads, or the order of the layers it
- * declares, one layer per line with the folders of a layer by commas.
+ * `POST /api/architecture/choice?project=<id>`: one analysis the project reads, the order of the layers it declares,
+ * one layer per line with the folders of a layer by commas, or the dependencies it forbids, one `from -> to` per line.
  */
 export const ArchitectureChoiceAskedSchema = z.object({
+  forbidden: z.array(z.string()).optional(),
   layers: z.array(z.string()).optional(),
   on: z.boolean().optional(),
   ruleId: z.string().optional(),

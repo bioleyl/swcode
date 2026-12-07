@@ -157,7 +157,74 @@ func unstable(folder Folder) bool {
 	if in < unstableFanIn || out == 0 {
 		return false
 	}
-	return float64(out)/float64(in+out) >= unstableShare
+	return instabilityOf(folder) >= unstableShare
+}
+
+// instabilityOf is the share of a folder's edges that leave it: a folder that uses many and is used by few is unstable.
+func instabilityOf(folder Folder) float64 {
+	total := len(folder.Uses) + len(folder.UsedBy)
+	if total == 0 {
+		return 0
+	}
+	return float64(len(folder.Uses)) / float64(total)
+}
+
+// stableEdge is one stable folder reaching into an unstable one, and how much more unstable the second is.
+type stableEdge struct {
+	from string
+	to   string
+	gap  float64
+}
+
+// stableProblems are the stable folders that reach into unstable ones: everything that depends on the stable folder
+// moves whenever the unstable one does.
+func stableProblems(facts Facts, _ Choices) []Problem {
+	byPath := map[string]Folder{}
+	for _, folder := range facts.Folders {
+		byPath[folder.Path] = folder
+	}
+	found := []Problem{}
+	for _, edge := range stableEdges(facts) {
+		from, to := byPath[edge.from], byPath[edge.to]
+		found = append(found, problem(StableRule, edge.from+"->"+edge.to,
+			fmt.Sprintf("%s is stable (used by %d, uses %d) but reaches into %s, which is unstable (uses %d, used by %d): a change there reaches it.", folderLabel(edge.from), len(from.UsedBy), len(from.Uses), folderLabel(edge.to), len(to.Uses), len(to.UsedBy)),
+			fmt.Sprintf("Move what %s needs from %s behind a stable part of its own, or depend on an interface that hides it.", folderLabel(edge.from), folderLabel(edge.to))))
+	}
+	return firstProblems(found, listedFindings)
+}
+
+// stableEdges are the edges from a stable folder to an unstable one, the widest gap first.
+func stableEdges(facts Facts) []stableEdge {
+	byPath := map[string]Folder{}
+	for _, folder := range facts.Folders {
+		byPath[folder.Path] = folder
+	}
+	edges := []stableEdge{}
+	for _, folder := range facts.Folders {
+		if len(folder.UsedBy) < unstableFanIn || instabilityOf(folder) > stableShare {
+			continue
+		}
+		for _, used := range folder.Uses {
+			target, known := byPath[used]
+			if !known || instabilityOf(target) < unstableShare {
+				continue
+			}
+			edges = append(edges, stableEdge{from: folder.Path, to: used, gap: instabilityOf(target) - instabilityOf(folder)})
+		}
+	}
+	slices.SortStableFunc(edges, func(a, b stableEdge) int {
+		if a.gap != b.gap {
+			if a.gap > b.gap {
+				return -1
+			}
+			return 1
+		}
+		if from := strings.Compare(a.from, b.from); from != 0 {
+			return from
+		}
+		return strings.Compare(a.to, b.to)
+	})
+	return edges
 }
 
 // hubProblems are the folders that reach into too many others; one that is unstable as well is left to that analysis,
@@ -204,6 +271,46 @@ func layerProblems(facts Facts, choices Choices) []Problem {
 		}
 	}
 	return found
+}
+
+// forbiddenProblems are the imports the project forbade: a folder under one side of a rule that reaches into one under
+// the other. A rule names a folder or a prefix of one, so a whole area can be forbidden at once.
+func forbiddenProblems(facts Facts, choices Choices) []Problem {
+	rules := choices.forbidden()
+	if len(rules) == 0 {
+		return []Problem{}
+	}
+	found := []Problem{}
+	for _, folder := range facts.Folders {
+		for _, used := range folder.Uses {
+			if !forbiddenEdge(folder.Path, used, rules) {
+				continue
+			}
+			found = append(found, problem(ForbiddenRule, folder.Path+"->"+used,
+				fmt.Sprintf("%s reaches into %s, which the project forbids.", folderLabel(folder.Path), folderLabel(used)),
+				fmt.Sprintf("Remove the dependency, or move what %s needs from %s into a part both of them may use.", folderLabel(folder.Path), folderLabel(used))))
+		}
+	}
+	return firstProblems(found, listedFindings)
+}
+
+// forbiddenEdge tells whether one folder reaching into another is forbidden by one of the project's rules.
+func forbiddenEdge(from, to string, rules []Forbidden) bool {
+	for _, rule := range rules {
+		if underFolder(from, rule.From) && underFolder(to, rule.To) {
+			return true
+		}
+	}
+	return false
+}
+
+// underFolder tells whether a folder is the one a prefix names, or one below it. The root's prefix names every folder.
+func underFolder(folder, prefix string) bool {
+	prefix = strings.Trim(prefix, "/")
+	if prefix == "" || prefix == "." {
+		return true
+	}
+	return folder == prefix || strings.HasPrefix(folder, prefix+"/")
 }
 
 // orphanProblems are the folders nothing reaches into and that are no way into the project: dead code, or a part with

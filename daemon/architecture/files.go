@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"path"
 	"slices"
@@ -74,6 +75,80 @@ func nestProblems(facts Facts, _ Choices) []Problem {
 	return firstProblems(found, listedFunctions)
 }
 
+// hotspotProblems are the files that change often and whose functions make many decisions: where a change is risky.
+func hotspotProblems(facts Facts, _ Choices) []Problem {
+	hotspots := []File{}
+	for _, file := range facts.Files {
+		if file.Changes < hotspotChanges || file.Points < hotspotPoints {
+			continue
+		}
+		hotspots = append(hotspots, file)
+	}
+	slices.SortStableFunc(hotspots, func(a, b File) int {
+		if score := b.Changes*b.Points - a.Changes*a.Points; score != 0 {
+			return score
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	found := []Problem{}
+	for _, file := range hotspots {
+		found = append(found, problem(HotspotRule, file.Path,
+			fmt.Sprintf("%s changed in %d commits and its functions make %d decisions: every change there is risky.", quote(file.Path), file.Changes, file.Points),
+			"Split it by what changes together, and test the parts that change most."))
+	}
+	return firstProblems(found, listedFindings)
+}
+
+// cloneProblems are the groups of functions that hold the same code: a change in one must be made in all of them.
+func cloneProblems(facts Facts, _ Choices) []Problem {
+	found := []Problem{}
+	for _, group := range facts.Clones {
+		if len(group.Copies) < 2 {
+			continue
+		}
+		first, second := group.Copies[0], group.Copies[1]
+		said := fmt.Sprintf("%s in %s and %s in %s hold the same %d lines", quote(first.Name), quote(first.Path), quote(second.Name), quote(second.Path), group.Lines)
+		if more := len(group.Copies) - 2; more > 0 {
+			said += fmt.Sprintf(", and %d more functions hold them too", more)
+		}
+		found = append(found, problem(CloneRule, fmt.Sprintf("%s:%d", first.Path, first.Line), said+".",
+			"Keep one copy and call it from the others, or move the shared part into a function both of them use."))
+	}
+	return firstProblems(found, listedFindings)
+}
+
+// knowledgeProblems are the files whose changes one author makes again and again: only they know it. A file only one
+// person ever changed says nothing: there is no one else to tell of it.
+func knowledgeProblems(facts Facts, _ Choices) []Problem {
+	owned := []File{}
+	for _, file := range facts.Files {
+		if file.Authors < 2 || file.Changes < knowledgeChanges || file.TopAuthorChanges == 0 {
+			continue
+		}
+		if float64(file.TopAuthorChanges) < knowledgeShare*float64(file.Changes) {
+			continue
+		}
+		owned = append(owned, file)
+	}
+	slices.SortStableFunc(owned, func(a, b File) int {
+		if changes := b.Changes - a.Changes; changes != 0 {
+			return changes
+		}
+		if top := b.TopAuthorChanges - a.TopAuthorChanges; top != 0 {
+			return top
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	found := []Problem{}
+	for _, file := range owned {
+		percent := file.TopAuthorChanges * 100 / file.Changes
+		found = append(found, problem(KnowledgeRule, file.Path,
+			fmt.Sprintf("%s changed in %d commits, %d of them by one author (%d%%): only one person knows it.", quote(file.Path), file.Changes, file.TopAuthorChanges, percent),
+			"Have someone else change it with its author, or write down what it does where the whole team reads it."))
+	}
+	return firstProblems(found, listedFindings)
+}
+
 // byMeasure are the functions ordered by one of their facts, the largest first, and then by where they are.
 func byMeasure(functions []Function, measure func(Function) int) []Function {
 	ordered := slices.Clone(functions)
@@ -94,6 +169,12 @@ type functionRead struct {
 	Params int
 	Lines  int
 	Depth  int
+	// Nested tells whether another function of the file holds it: it is part of that function, not one of the
+	// project's own to report as a clone.
+	Nested bool
+	// Tokens is the body's code as tokens, without comments or formatting: two functions that hold the same code
+	// hold the same tokens. Empty for a function too short to be worth a clone.
+	Tokens string
 }
 
 // isEntryFile tells whether a source file is a way into the project by its name and place alone: a main of either
@@ -111,4 +192,58 @@ func isEntryFile(name string) bool {
 		return true
 	}
 	return strings.Contains("/"+name+"/", "/public/")
+}
+
+// filesOf are the source files the scan read, each with what its functions decide.
+func filesOf(read map[string]bool, points map[string]int, support map[string]bool) []File {
+	files := make([]File, 0, len(read))
+	for name := range read {
+		if support[dirOf(name)] {
+			continue
+		}
+		files = append(files, File{Path: name, Points: points[name]})
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return files
+}
+
+// filesWorthKeeping drops the files neither the history nor the complexity analyses have anything to say of.
+func filesWorthKeeping(files []File) []File {
+	kept := make([]File, 0, len(files))
+	for _, file := range files {
+		if file.Changes > 0 || file.Points > 0 {
+			kept = append(kept, file)
+		}
+	}
+	return kept
+}
+
+// cloneGroups are the function bodies more than one function holds, the most copies first.
+func cloneGroups(clones map[[sha256.Size]byte][]CloneCopy) []CloneGroup {
+	groups := []CloneGroup{}
+	for _, copies := range clones {
+		if len(copies) < 2 {
+			continue
+		}
+		slices.SortFunc(copies, func(a, b CloneCopy) int {
+			if name := strings.Compare(a.Path, b.Path); name != 0 {
+				return name
+			}
+			return a.Line - b.Line
+		})
+		groups = append(groups, CloneGroup{Copies: copies, Lines: copies[0].Lines})
+	}
+	slices.SortStableFunc(groups, func(a, b CloneGroup) int {
+		if copies := len(b.Copies) - len(a.Copies); copies != 0 {
+			return copies
+		}
+		if lines := b.Lines - a.Lines; lines != 0 {
+			return lines
+		}
+		return strings.Compare(a.Copies[0].Path, b.Copies[0].Path)
+	})
+	if len(groups) > keptClones {
+		return groups[:keptClones]
+	}
+	return groups
 }

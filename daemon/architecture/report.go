@@ -36,6 +36,25 @@ const (
 	deepNesting = 3
 	// togetherTimes is how often two folders must change in the same commit before the report says so.
 	togetherTimes = 5
+	// hotspotChanges is how many commits must change a file, and hotspotPoints how many decisions its functions must
+	// make, before the report calls it a hotspot.
+	hotspotChanges = 8
+	hotspotPoints  = 20
+	// knowledgeChanges is how many commits must change a file, and knowledgeShare the share of them one author must
+	// hold, before the report says only one person knows it.
+	knowledgeChanges = 10
+	knowledgeShare   = 0.8
+	// stableShare is the instability under which a folder is stable enough to count as one others depend on, and
+	// unstableShare above which the one it reaches into counts as volatile.
+	stableShare = 0.3
+	// cloneLines is how many logic lines a function must hold, and cloneTokens how many tokens, before a copy of it is
+	// worth telling of.
+	cloneLines  = 10
+	cloneTokens = 80
+	// keptClones is how many groups of clones one scan keeps, and listedFindings how many problems one of the newer
+	// file and history analyses lists.
+	keptClones     = 50
+	listedFindings = 10
 	// listedProblems is how many problems the report keeps: past it the first are listed and the rest counted.
 	listedProblems = 60
 	// keptFunctions is how many functions one scan keeps, listedFunctions how many of them one analysis lists, and
@@ -60,6 +79,11 @@ type Facts struct {
 	// Functions are the project's functions worth a look: the ones that decide, run long, take many parameters or
 	// nest deep, the most decisions first.
 	Functions []Function `json:"functions,omitempty"`
+	// Files are the source files whose functions decide, or that the git history changed: what a hotspot and the
+	// knowledge concentration read.
+	Files []File `json:"files,omitempty"`
+	// Clones are the groups of functions that hold the same code, the most copies first.
+	Clones []CloneGroup `json:"clones,omitempty"`
 	// FileCircles are the groups of files that use each other.
 	FileCircles [][]string `json:"fileCircles,omitempty"`
 	// Together are the pairs of folders that change in the same commit, the most often first.
@@ -99,6 +123,31 @@ type Function struct {
 	Depth  int    `json:"depth,omitempty"`
 }
 
+// File is one source file the scan read: what its functions decide, and what the project's git history says of it.
+type File struct {
+	Path   string `json:"path"`
+	Points int    `json:"points"`
+	// Changes are the commits that changed it, Authors how many people made them, and TopAuthorChanges how many the
+	// person who changed it the most made.
+	Changes          int `json:"changes,omitempty"`
+	Authors          int `json:"authors,omitempty"`
+	TopAuthorChanges int `json:"topAuthorChanges,omitempty"`
+}
+
+// CloneGroup is functions that hold the same code: one copy of it, and how many lines it holds.
+type CloneGroup struct {
+	Copies []CloneCopy `json:"copies"`
+	Lines  int         `json:"lines"`
+}
+
+// CloneCopy is one function of a clone group.
+type CloneCopy struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	Line  int    `json:"line"`
+	Lines int    `json:"lines"`
+}
+
 // Pair is two folders that changed in the same commit, and how many commits they did.
 type Pair struct {
 	One   string `json:"one"`
@@ -136,6 +185,11 @@ var analyses = map[string]analysis{
 	ParameterRule:   parameterProblems,
 	NestRule:        nestProblems,
 	CouplingRule:    couplingProblems,
+	HotspotRule:     hotspotProblems,
+	CloneRule:       cloneProblems,
+	KnowledgeRule:   knowledgeProblems,
+	StableRule:      stableProblems,
+	ForbiddenRule:   forbiddenProblems,
 }
 
 // problems is what the structure does that is worth a decision, by the analyses the project reads, in the order the

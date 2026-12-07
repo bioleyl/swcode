@@ -20,9 +20,13 @@ import type { Page } from 'playwright-core';
 afterEach(stopRigs);
 
 // The analyses the daemon knows, in the order its catalogue lists them: circles, files, instability, hubs, layers,
-// orphans, chains, twins, size, tests, complexity, long functions, parameters, nesting, coupling.
-const ANALYSES = 15;
+// orphans, chains, twins, size, tests, complexity, long functions, parameters, nesting, coupling, hotspots, clones,
+// knowledge concentration, stable dependencies, forbidden dependencies.
+const ANALYSES = 20;
 const ORPHANS = 5;
+const COMPLEXITY = 10;
+const HOTSPOTS = 15;
+const FORBIDDEN = 19;
 
 /** One analysis's switch in the project's Architecture tab, by its place in the catalogue. */
 const toggleOf = (page: Page, index: number) =>
@@ -48,11 +52,23 @@ describe('a project’s structure', () => {
     const switches = page.locator('project-page sc-project-architecture jl-switch.rule');
     await expect.poll(() => switches.count()).toBe(ANALYSES);
     expect(await toggleOf(page, 0).isChecked()).toBe(true);
+    expect(await toggleOf(page, COMPLEXITY).isChecked()).toBe(true);
+    expect(await toggleOf(page, HOTSPOTS).isChecked()).toBe(false);
     expect(await toggleOf(page, ORPHANS).isChecked()).toBe(false);
 
     // Turned on, an analysis reads what the project keeps: no reading of the code again, and it stays on.
     await toggleOf(page, ORPHANS).click();
     await expect.poll(() => toggleOf(page, ORPHANS).isChecked()).toBe(true);
+    // The forbidden dependencies are kept with the analyses: the field is there once its analysis is on.
+    await toggleOf(page, FORBIDDEN).click();
+    const forbidden = page.locator('project-page sc-project-architecture .forbidden-input textarea');
+    await forbidden.waitFor();
+    await forbidden.fill('daemon -> web');
+    const saved = page.waitForResponse(
+      (response) => response.url().includes('/api/architecture/choice') && response.request().method() === 'POST'
+    );
+    await page.locator('project-page sc-project-architecture .keep-forbidden').click();
+    expect((await saved).ok()).toBe(true);
     await page.reload();
     await settle(page);
     await projectTab(page, 'Config').click();
@@ -60,6 +76,10 @@ describe('a project’s structure', () => {
     await configTab(page, 'Architecture').click();
     await settle(page);
     await expect.poll(() => toggleOf(page, ORPHANS).isChecked()).toBe(true);
+    await expect.poll(() => toggleOf(page, FORBIDDEN).isChecked()).toBe(true);
+    await expect
+      .poll(() => page.locator('project-page sc-project-architecture .forbidden-input textarea').inputValue())
+      .toBe('daemon -> web');
 
     // The session's own panel says what the analysis found, which rule it broke, and what may be done about it.
     await projectTab(page, 'Sessions').click();

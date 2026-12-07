@@ -178,13 +178,48 @@ func functionsIn(root *gotreesitter.Node, lang *gotreesitter.Language, source []
 			Points: decisionPoints(node, lang, source),
 			Params: parameterCount(node, lang, source),
 			Lines:  logicLines(node, lang),
+			Nested: insideFunction(node, lang, language),
 		}
 		if body != nil {
 			function.Depth = nestingDepth(node, lang)
+			if function.Lines >= cloneLines {
+				function.Tokens = bodyTokens(body, lang, source)
+			}
 		}
 		functions = append(functions, function)
 	})
 	return functions
+}
+
+// insideFunction tells whether a node sits inside a function of the file: a callback or a nested function is part of
+// the function that holds it, so it is no copy of a function of its own.
+func insideFunction(node *gotreesitter.Node, lang *gotreesitter.Language, language string) bool {
+	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+		if functionNodeType(parent.Type(lang), language) {
+			return true
+		}
+	}
+	return false
+}
+
+// bodyTokens is a function body as the tokens it holds, comments and formatting left out: two functions that hold the
+// same code hold the same tokens, however they are written.
+func bodyTokens(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) string {
+	tokens := []string{}
+	walkNodes(node, func(node *gotreesitter.Node) {
+		if node.ChildCount() > 0 || commentNodeType(node.Type(lang)) {
+			return
+		}
+		if text := node.Text(source); text != "" {
+			tokens = append(tokens, text)
+		}
+	})
+	return strings.Join(tokens, "\x00")
+}
+
+// commentNodeType tells whether a grammar names a comment by one of these types.
+func commentNodeType(name string) bool {
+	return name == "comment" || name == "line_comment" || name == "block_comment" || name == "documentation_comment"
 }
 
 // functionName is the name a function is declared or assigned by; a callback nobody names is no function of the

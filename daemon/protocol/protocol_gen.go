@@ -625,9 +625,10 @@ func (v Restart) Valid() bool {
 }
 
 type ArchitectureChoiceAsked struct {
-	Layers []string `json:"layers,omitempty"`
-	On     bool     `json:"on,omitempty"`
-	RuleID string   `json:"ruleId,omitempty"`
+	Forbidden []string `json:"forbidden,omitempty"`
+	Layers    []string `json:"layers,omitempty"`
+	On        bool     `json:"on,omitempty"`
+	RuleID    string   `json:"ruleId,omitempty"`
 }
 
 type ArchitectureDecisionAsked struct {
@@ -727,15 +728,16 @@ type ArchitectureRule struct {
 }
 
 type ArchitectureView struct {
-	Derived  string                `json:"derived,omitempty"`
-	Folders  []ArchitectureFolder  `json:"folders"`
-	Layers   []string              `json:"layers"`
-	More     bool                  `json:"more"`
-	Problem  string                `json:"problem,omitempty"`
-	Problems []ArchitectureProblem `json:"problems"`
-	Read     map[string]int        `json:"read"`
-	Rules    []ArchitectureRule    `json:"rules"`
-	Skipped  int                   `json:"skipped"`
+	Derived   string                `json:"derived,omitempty"`
+	Folders   []ArchitectureFolder  `json:"folders"`
+	Forbidden []string              `json:"forbidden"`
+	Layers    []string              `json:"layers"`
+	More      bool                  `json:"more"`
+	Problem   string                `json:"problem,omitempty"`
+	Problems  []ArchitectureProblem `json:"problems"`
+	Read      map[string]int        `json:"read"`
+	Rules     []ArchitectureRule    `json:"rules"`
+	Skipped   int                   `json:"skipped"`
 }
 
 func (v ArchitectureView) MarshalJSON() ([]byte, error) {
@@ -743,6 +745,9 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 	p := plain(v)
 	if p.Folders == nil {
 		p.Folders = []ArchitectureFolder{}
+	}
+	if p.Forbidden == nil {
+		p.Forbidden = []string{}
 	}
 	if p.Layers == nil {
 		p.Layers = []string{}
@@ -761,7 +766,7 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 
 func (v *ArchitectureView) UnmarshalJSON(data []byte) error {
 	type plain ArchitectureView
-	p := plain{Folders: []ArchitectureFolder{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Read: map[string]int{}, Rules: []ArchitectureRule{}, Skipped: 0}
+	p := plain{Folders: []ArchitectureFolder{}, Forbidden: []string{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Read: map[string]int{}, Rules: []ArchitectureRule{}, Skipped: 0}
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}

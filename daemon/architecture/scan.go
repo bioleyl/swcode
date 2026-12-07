@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"crypto/sha256"
 	"path"
 	"slices"
 	"strings"
@@ -48,10 +49,13 @@ func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts
 		folder.Facade = state.facade[folder.Path]
 	}
 	state.facts.Functions = functionsToKeep(state.functions)
+	state.facts.Files = filesOf(state.fileSeen, state.filePoints, support)
+	state.facts.Clones = cloneGroups(state.clones)
 	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
 	if folder == workspace {
-		state.facts.Together = together(ctx, host, workspace, state.facts.Folders)
+		state.facts.Together, state.facts.Files = historyOf(ctx, host, workspace, state.facts.Folders, state.facts.Files)
 	}
+	state.facts.Files = filesWorthKeeping(state.facts.Files)
 	return state.facts, nil
 }
 
@@ -144,6 +148,9 @@ type scanState struct {
 	reexports    map[string]string
 	normalFiles  map[string][]string
 	functions    []Function
+	fileSeen     map[string]bool
+	filePoints   map[string]int
+	clones       map[[sha256.Size]byte][]CloneCopy
 	supportUses  map[string]bool
 	supportSeen  map[string]bool
 	normal       map[string]bool
@@ -167,6 +174,9 @@ func newScanState(read sourceRead, prefix string) *scanState {
 		facade:       map[string]bool{},
 		reexports:    map[string]string{},
 		normalFiles:  map[string][]string{},
+		fileSeen:     map[string]bool{},
+		filePoints:   map[string]int{},
+		clones:       map[[sha256.Size]byte][]CloneCopy{},
 		supportUses:  map[string]bool{},
 		supportSeen:  map[string]bool{},
 		normal:       map[string]bool{},
@@ -207,9 +217,15 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 	s.normal[own] = true
 	s.normalFiles[own] = append(s.normalFiles[own], name)
 	s.files[own]++
-	s.lines[own] += codeLines(string(text))
+	lines := codeLines(string(text))
+	s.lines[own] += lines
+	s.fileSeen[name] = true
+	for _, function := range declared {
+		s.filePoints[name] += function.Points
+	}
 	s.entries[own] = s.entries[own] || entry || isEntryFile(name)
 	s.addFunctions(own, declared)
+	s.addClones(name, declared)
 	s.addUses(name, own, imports)
 }
 
@@ -351,6 +367,19 @@ func (s *scanState) addFunctions(own string, declared []functionRead) {
 		s.functions = append(s.functions, Function{
 			Folder: own, Name: function.Name, Line: function.Line, Points: function.Points,
 			Params: function.Params, Lines: function.Lines, Depth: function.Depth,
+		})
+	}
+}
+
+// addClones keeps a function body by the tokens it holds, so the scan tells which files hold the same code.
+func (s *scanState) addClones(name string, declared []functionRead) {
+	for _, function := range declared {
+		if function.Nested || function.Tokens == "" || strings.Count(function.Tokens, "\x00")+1 < cloneTokens {
+			continue
+		}
+		key := sha256.Sum256([]byte(function.Tokens))
+		s.clones[key] = append(s.clones[key], CloneCopy{
+			Path: name, Name: function.Name, Line: function.Line, Lines: function.Lines,
 		})
 	}
 }

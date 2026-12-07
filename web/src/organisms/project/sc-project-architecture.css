@@ -16,8 +16,9 @@
   gap: var(--jl-space-3);
 }
 
-/* The order of the layers, under the analysis that reads it. */
-.layers {
+/* The order of the layers, and the forbidden dependencies, under the analyses that read them. */
+.layers,
+.forbidden {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -26,7 +27,8 @@
 }
 
 /* A field measures itself by its control, so it is stretched here: its hint then wraps in the card, not word by word. */
-.layers jl-field {
+.layers jl-field,
+.forbidden jl-field {
   align-self: stretch;
 }
 

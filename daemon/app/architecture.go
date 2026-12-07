@@ -100,8 +100,9 @@ func (a *App) decideArchitecture(ctx context.Context, project protocol.Project, 
 	return viewOf(stored)
 }
 
-// chooseArchitecture is which analyses the project reads, or the order of the layers it declares: the kept report once
-// it is chosen. Nothing of the code is read again, since an analysis reads what the project already keeps.
+// chooseArchitecture is which analyses the project reads, the order of the layers it declares, or the dependencies it
+// forbids: the kept report once it is chosen. Nothing of the code is read again, since an analysis reads what the
+// project already keeps.
 func (a *App) chooseArchitecture(ctx context.Context, project protocol.Project, asked protocol.ArchitectureChoiceAsked) protocol.ArchitectureView {
 	store := architecture.Store{Host: a.hosts.HostOf(project.Host), Workspace: project.Path}
 	stored, hasStored := store.Load(ctx)
@@ -119,6 +120,9 @@ func (a *App) chooseArchitecture(ctx context.Context, project protocol.Project, 
 	}
 	if asked.Layers != nil {
 		stored.Choices.Layers = asked.Layers
+	}
+	if asked.Forbidden != nil {
+		stored.Choices.Forbidden = asked.Forbidden
 	}
 	if err := store.Save(ctx, stored); err != nil {
 		return protocol.ArchitectureView{Problem: err.Error()}
@@ -147,8 +151,8 @@ func viewOf(stored architecture.Kept) protocol.ArchitectureView {
 		rules = append(rules, protocol.ArchitectureRule{ID: rule.ID, Label: rule.Label, Said: rule.Said, On: stored.Choices.On(rule.ID)})
 	}
 	view := protocol.ArchitectureView{
-		Folders: folders, Layers: stored.Choices.Layers, More: stored.More(), Problems: problems, Rules: rules,
-		Read: stored.Read, Skipped: stored.Skipped,
+		Folders: folders, Forbidden: stored.Choices.Forbidden, Layers: stored.Choices.Layers, More: stored.More(),
+		Problems: problems, Rules: rules, Read: stored.Read, Skipped: stored.Skipped,
 	}
 	if !stored.Derived.IsZero() {
 		// The page parses the protocol's datetimes, which are written as JavaScript writes them: UTC and a Z.

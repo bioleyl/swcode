@@ -57,8 +57,8 @@ export async function decideArchitecture(
 }
 
 /**
- * Says which analyses the project reads, or the order of the layers it declares: the report once it is chosen, without
- * reading the code again, since an analysis reads what the project already keeps.
+ * Says which analyses the project reads, the order of the layers it declares, or the dependencies it forbids: the
+ * report once it is chosen, without reading the code again, since an analysis reads what the project already keeps.
  */
 export async function chooseArchitecture(
   projectId: string,

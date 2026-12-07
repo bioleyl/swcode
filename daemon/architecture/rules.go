@@ -23,6 +23,11 @@ const (
 	ParameterRule   = "parameters"
 	NestRule        = "nesting"
 	CouplingRule    = "coupling"
+	HotspotRule     = "hotspot"
+	CloneRule       = "clone"
+	KnowledgeRule   = "knowledge"
+	StableRule      = "stable"
+	ForbiddenRule   = "forbidden"
 )
 
 // Rule is one of the analyses the scan makes of a project's structure.
@@ -52,19 +57,27 @@ var rules = []Rule{
 	{ParameterRule, "Many parameters", "A function that asks for a lot of values at once: its callers must know too much of it."},
 	{NestRule, "Deep nesting", "A function nested inside its own branches: hard to follow, and easy to break."},
 	{CouplingRule, "Folders that change together", "Two folders that change in the same commit again and again: they are one part, or they belong together."},
+	{HotspotRule, "Hotspots", "A file that changes often and makes many decisions: every change there is risky."},
+	{CloneRule, "Clones", "Functions that hold the same code: a change in one must be made in all of them."},
+	{KnowledgeRule, "Knowledge concentration", "A file one person changes again and again: only they know it."},
+	{StableRule, "Stable → unstable", "A stable folder that reaches into an unstable one: it moves whenever the unstable one moves."},
+	{ForbiddenRule, "Forbidden dependencies", "A folder that reaches into another the project forbade."},
 }
 
 // startsOn are the analyses a project reads before it makes a choice of its own.
-var startsOn = []string{CircleRule, InstabilityRule, HubRule}
+var startsOn = []string{CircleRule, InstabilityRule, HubRule, ComplexityRule}
 
 // Choices is what a project made of the analyses: which it reads, and the order of the layers the layering analysis
 // reads against. An analysis the project made no choice of is the one it starts on.
 type Choices struct {
 	// Chosen is the project's choice of each analysis, by its id.
 	Chosen map[string]bool `json:"on,omitempty"`
-	// Layers is the order of the layers, as the project wrote it: one layer per line, and the folders of a layer by
+	// Layers is the order of the layers, as the project wrote them: one layer per line, and the folders of a layer by
 	// commas. The first line is the layer that uses no other.
 	Layers []string `json:"layers,omitempty"`
+	// Forbidden are the dependencies the project forbade, as it wrote them: one `from -> to` per line, each a folder
+	// or a prefix of one.
+	Forbidden []string `json:"forbidden,omitempty"`
 }
 
 // Rules are every analysis there is, in the order the project's page lists them.
@@ -103,6 +116,30 @@ func (c Choices) layers() [][]string {
 		if len(folders) > 0 {
 			found = append(found, folders)
 		}
+	}
+	return found
+}
+
+// Forbidden is one dependency the project forbade: a folder under From may not reach into one under To.
+type Forbidden struct {
+	From string
+	To   string
+}
+
+// forbidden are the dependencies the project forbade, as the lines it wrote them in: `from -> to`, each a folder or a
+// prefix of one. A line that names no folder on either side is no rule.
+func (c Choices) forbidden() []Forbidden {
+	found := []Forbidden{}
+	for _, line := range c.Forbidden {
+		from, to, cut := strings.Cut(line, "->")
+		if !cut {
+			continue
+		}
+		from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+		if from == "" || to == "" {
+			continue
+		}
+		found = append(found, Forbidden{From: from, To: to})
 	}
 	return found
 }

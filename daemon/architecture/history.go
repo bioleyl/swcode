@@ -10,45 +10,93 @@ import (
 	"swcode/daemon/hosts"
 )
 
-// historyTimeout is how long the coupling analysis waits for the project's git history.
+// historyTimeout is how long the history analyses wait for the project's git history.
 const historyTimeout = 20 * time.Second
 
-// together are the pairs of folders that change in the same commit again and again: they are one part, or they belong
-// together. A project that is no git repository, or one whose history cannot be read, gives none.
-func together(ctx context.Context, host hosts.Host, workspace string, folders []Folder) []Pair {
+// historyChunk is how many commits one git log call reads: a whole log of maxCommits files at once is more than the
+// command keeps, so the history is read a chunk at a time.
+const historyChunk = 25
+
+// historyOf is what the project's git history says: the folders that change in the same commit, and each source file
+// with how often it changed and by how many people. A project that is no git repository, or one whose history cannot
+// be read, gives neither.
+func historyOf(ctx context.Context, host hosts.Host, workspace string, folders []Folder, files []File) ([]Pair, []File) {
 	known := map[string]bool{}
 	for _, folder := range folders {
 		known[folder.Path] = true
 	}
-	log := host.Run(ctx, fmt.Sprintf("git log --no-merges --relative -n %d --name-only --pretty=format:%%x01", maxCommits), hosts.CommandOptions{
-		Cwd:     workspace,
-		Timeout: historyTimeout,
-	})
-	if log.ExitCode == nil || *log.ExitCode != 0 {
-		return nil
-	}
-	times := map[string]int{}
-	seen := map[string]Pair{}
-	for _, commit := range strings.Split(log.Output, "\x01") {
-		changed := changedFolders(commit, host.Paths().Separator(), known)
-		for first := 0; first < len(changed); first++ {
-			for second := first + 1; second < len(changed); second++ {
-				pair := Pair{One: changed[first], Two: changed[second]}
-				if pair.Two < pair.One {
-					pair.One, pair.Two = pair.Two, pair.One
-				}
-				key := pair.One + "\x00" + pair.Two
-				times[key]++
-				seen[key] = pair
-			}
+	read := readHistory(ctx, host, workspace, known)
+	return read.pairs(), withHistory(files, read.files)
+}
+
+// historyRead is what the git history gave: how often each folder pair changed together, and what each file's changes
+// say of its authors.
+type historyRead struct {
+	times map[string]int
+	seen  map[string]Pair
+	files map[string]fileHistory
+}
+
+// readHistory reads the project's git history a chunk at a time, the most recent commits first.
+func readHistory(ctx context.Context, host hosts.Host, workspace string, known map[string]bool) historyRead {
+	read := historyRead{times: map[string]int{}, seen: map[string]Pair{}, files: map[string]fileHistory{}}
+	historyCtx, cancel := context.WithTimeout(ctx, historyTimeout)
+	defer cancel()
+	for skip := 0; skip < maxCommits; skip += historyChunk {
+		log := host.Run(historyCtx, fmt.Sprintf("git log --no-merges --relative --skip=%d -n %d --name-only --pretty=format:%%x01%%an", skip, historyChunk), hosts.CommandOptions{
+			Cwd:     workspace,
+			Timeout: historyTimeout,
+		})
+		if log.ExitCode == nil || *log.ExitCode != 0 {
+			break
+		}
+		if read.take(log.Output, host.Paths().Separator(), known) < historyChunk {
+			break
 		}
 	}
+	return read
+}
+
+// take adds the commits one git log call wrote, and gives how many they were.
+func (h *historyRead) take(output, separator string, known map[string]bool) int {
+	commits := 0
+	for _, commit := range strings.Split(output, "\x01") {
+		author, changed := changedFiles(commit, separator)
+		if author == "" && len(changed) == 0 {
+			continue
+		}
+		commits++
+		h.addCommit(author, changed, known)
+	}
+	return commits
+}
+
+// addCommit is one commit: what it says of each file's authors, and the folder pairs it changed together.
+func (h *historyRead) addCommit(author string, changed []string, known map[string]bool) {
+	for _, name := range changed {
+		record := h.files[name]
+		record.Changes++
+		if record.Authors == nil {
+			record.Authors = map[string]int{}
+		}
+		record.Authors[author]++
+		h.files[name] = record
+	}
+	for _, pair := range folderPairs(changedFolders(changed, known)) {
+		key := pair.One + "\x00" + pair.Two
+		h.times[key]++
+		h.seen[key] = pair
+	}
+}
+
+// pairs are the folder pairs that changed together often enough to be a problem, the most often first.
+func (h historyRead) pairs() []Pair {
 	found := []Pair{}
-	for key, counted := range times {
+	for key, counted := range h.times {
 		if counted < togetherTimes {
 			continue
 		}
-		pair := seen[key]
+		pair := h.seen[key]
 		pair.Times = counted
 		found = append(found, pair)
 	}
@@ -59,20 +107,44 @@ func together(ctx context.Context, host hosts.Host, workspace string, folders []
 		return strings.Compare(a.One+" "+a.Two, b.One+" "+b.Two)
 	})
 	if len(found) > listedTogether {
-		return found[:listedTogether]
+		found = found[:listedTogether]
 	}
 	return found
 }
 
-// changedFolders are the project's folders one commit changed, the project's root left out: what is at the root changes
-// with everything, and would couple it to all of them.
-func changedFolders(commit, separator string, known map[string]bool) []string {
+// fileHistory is what the git history says of one file: how many commits changed it, and how many of them each author
+// made.
+type fileHistory struct {
+	Changes int
+	Authors map[string]int
+}
+
+// changedFiles are the files one commit changed, and the author who made it: the first line the git log wrote after
+// its separator names them.
+func changedFiles(commit, separator string) (string, []string) {
+	lines := strings.Split(commit, "\n")
+	if len(lines) == 0 {
+		return "", nil
+	}
+	author := strings.TrimSpace(lines[0])
 	changed := []string{}
-	for _, line := range strings.Split(commit, "\n") {
+	seen := map[string]bool{}
+	for _, line := range lines[1:] {
 		name := slashes(strings.TrimSpace(line), separator)
-		if name == "" {
+		if name == "" || seen[name] {
 			continue
 		}
+		seen[name] = true
+		changed = append(changed, name)
+	}
+	return author, changed
+}
+
+// changedFolders are the project's folders one commit changed, the project's root left out: what is at the root changes
+// with everything, and would couple it to all of them.
+func changedFolders(files []string, known map[string]bool) []string {
+	changed := []string{}
+	for _, name := range files {
 		folder := dirOf(name)
 		if folder == "" || !known[folder] || slices.Contains(changed, folder) {
 			continue
@@ -80,6 +152,46 @@ func changedFolders(commit, separator string, known map[string]bool) []string {
 		changed = append(changed, folder)
 	}
 	return changed
+}
+
+// folderPairs are the pairs of folders among those one commit changed, each with its folders in order.
+func folderPairs(folders []string) []Pair {
+	pairs := []Pair{}
+	for first := 0; first < len(folders); first++ {
+		for second := first + 1; second < len(folders); second++ {
+			pair := Pair{One: folders[first], Two: folders[second]}
+			if pair.Two < pair.One {
+				pair.One, pair.Two = pair.Two, pair.One
+			}
+			pairs = append(pairs, pair)
+		}
+	}
+	return pairs
+}
+
+// withHistory is the files, each with what the git history says of it. A file the history does not name keeps none.
+func withHistory(files []File, history map[string]fileHistory) []File {
+	for index := range files {
+		record, known := history[files[index].Path]
+		if !known {
+			continue
+		}
+		files[index].Changes = record.Changes
+		files[index].Authors = len(record.Authors)
+		files[index].TopAuthorChanges = topAuthorChanges(record.Authors)
+	}
+	return files
+}
+
+// topAuthorChanges is how many of a file's commits the author who made the most of them made.
+func topAuthorChanges(authors map[string]int) int {
+	most := 0
+	for _, count := range authors {
+		if count > most {
+			most = count
+		}
+	}
+	return most
 }
 
 // couplingProblems are the pairs of folders that change together and that neither reaches into the other: what changes
