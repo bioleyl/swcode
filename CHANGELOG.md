@@ -2,6 +2,25 @@
 
 All notable changes to swcode are documented here.
 
+## [0.20.0] - 2026-12-08
+
+### Added
+
+- The analyses are now called **Code health**, in the app and for the agent, whose tool is `codehealth`.
+- Each edit is told what it did to the code's health: the problems it brought, each with its id and what could be done, and how many it fixed. An edit that fixes one problem by bringing another is told it only moved it.
+- The agent can accept a false positive with `acceptproblem` and a reason; the Accepted problems tab says which ones the agent accepted.
+- Five more analyses: hotspots, copied functions, knowledge held by one author, stable folders that depend on unstable ones, and forbidden dependencies the project declares.
+- Every threshold can be changed per project in Config › Code health.
+
+### Changed
+
+- A report reads the whole project even when asked about one folder, says how many problems are left and what changed since the last read, and lists only undecided problems. A circle made smaller is no new problem and keeps its decision.
+- The agent fixes what is small and in the code it is writing, tells you the rest, and stops when the count stops going down; at most three edits a turn are told, each problem once. The note at the start of the next turn asks it to report, not to start a fix.
+- The kept report and your decisions moved from the project's `.swcode/architecture.json` to swcode's data folder (`~/.swcode/architecture/`). An old one moves over on the first read.
+- Function problems are named by file and type (`Service.run` in `daemon/sessions/turn.go`); a decision kept under an older id follows it.
+- Pages and views are no hubs, classes an Android manifest names are ways in, and globs, package.json entry points and renamed files are followed.
+- The long-chains finding says what a folder depends on, the right way round.
+
 ## [0.19.0] - 2026-12-07
 
 ### Added
