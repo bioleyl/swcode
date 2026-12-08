@@ -48,7 +48,7 @@ var rules = []Rule{
 	{HubRule, "Hubs", "A folder that reaches into too many others: a change in any of them touches it."},
 	{LayeringRule, "Layers", "An import that goes against the order of the layers the project declares."},
 	{OrphanRule, "Orphans", "A folder nothing reaches into and that is no entry point: dead code, or a part with no way in."},
-	{ChainRule, "Long chains", "A folder whose changes reach far: what it uses, and what they use in their turn."},
+	{ChainRule, "Long chains", "A folder that depends on many others, through what it uses and what those use: a change in any of them can reach it."},
 	{TwinRule, "Near-twins", "Two folders that reach into almost the same folders: one of them, or both, could go."},
 	{SizeRule, "Big folders", "A folder that holds a lot of source: a part that is really several."},
 	{UntestedRule, "Untested folders", "A folder that holds source files and no test of its own."},
@@ -78,6 +78,9 @@ type Choices struct {
 	// Forbidden are the dependencies the project forbade, as it wrote them: one `from -> to` per line, each a folder
 	// or a prefix of one.
 	Forbidden []string `json:"forbidden,omitempty"`
+	// Thresholds are the changes the project made to the analyses' thresholds, by their id; a threshold left out is
+	// the default in report.go.
+	Thresholds map[string]float64 `json:"thresholds,omitempty"`
 }
 
 // Rules are every analysis there is, in the order the project's page lists them.

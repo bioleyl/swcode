@@ -20,66 +20,66 @@ func fileCircleProblems(facts Facts, _ Choices) []Problem {
 }
 
 // complexProblems are the functions that make many decisions.
-func complexProblems(facts Facts, _ Choices) []Problem {
+func complexProblems(facts Facts, choices Choices) []Problem {
 	found := []Problem{}
 	for _, function := range byMeasure(facts.Functions, func(f Function) int { return f.Points }) {
-		if function.Points < complexPoints {
+		if function.Points < choices.limitCount(complexPointsLimit) {
 			continue
 		}
-		found = append(found, problem(ComplexityRule, function.Folder+"/"+function.Name,
-			fmt.Sprintf("%s in %s makes %d decisions, from line %d.", quote(function.Name), folderLabel(function.Folder), function.Points, function.Line),
-			"Split it by what each of its parts decides, and name each part after what it does."))
+		found = append(found, problem(ComplexityRule, function.key(),
+			fmt.Sprintf("%s in %s makes %d decisions.", quote(function.label()), function.place(), function.Points),
+			"Split it by what each of its parts decides, and name each part after what it does.").formerly(function.formerKey()))
 	}
-	return firstProblems(found, listedFunctions)
+	return found
 }
 
 // longProblems are the functions longer than a screen.
-func longProblems(facts Facts, _ Choices) []Problem {
+func longProblems(facts Facts, choices Choices) []Problem {
 	found := []Problem{}
 	for _, function := range byMeasure(facts.Functions, func(f Function) int { return f.Lines }) {
-		if function.Lines <= longFunctionLines {
+		if function.Lines <= choices.limitCount(longFunctionLimit) {
 			continue
 		}
-		found = append(found, problem(LongRule, function.Folder+"/"+function.Name,
-			fmt.Sprintf("%s in %s is %d lines long, from line %d.", quote(function.Name), folderLabel(function.Folder), function.Lines, function.Line),
-			"Split it by what each of its parts does, and name each part after what it does."))
+		found = append(found, problem(LongRule, function.key(),
+			fmt.Sprintf("%s in %s is %d lines long.", quote(function.label()), function.place(), function.Lines),
+			"Split it by what each of its parts does, and name each part after what it does.").formerly(function.formerKey()))
 	}
-	return firstProblems(found, listedFunctions)
+	return found
 }
 
 // parameterProblems are the functions that take more parameters than a person holds in mind.
-func parameterProblems(facts Facts, _ Choices) []Problem {
+func parameterProblems(facts Facts, choices Choices) []Problem {
 	found := []Problem{}
 	for _, function := range byMeasure(facts.Functions, func(f Function) int { return f.Params }) {
-		if function.Params <= manyParameters {
+		if function.Params <= choices.limitCount(manyParametersLimit) {
 			continue
 		}
-		found = append(found, problem(ParameterRule, function.Folder+"/"+function.Name,
-			fmt.Sprintf("%s in %s takes %d parameters, from line %d.", quote(function.Name), folderLabel(function.Folder), function.Params, function.Line),
-			"Pass one value that holds what the parameters are about, or split the function by what each parameter is for."))
+		found = append(found, problem(ParameterRule, function.key(),
+			fmt.Sprintf("%s in %s takes %d parameters.", quote(function.label()), function.place(), function.Params),
+			"Pass one value that holds what the parameters are about, or split the function by what each parameter is for.").formerly(function.formerKey()))
 	}
-	return firstProblems(found, listedFunctions)
+	return found
 }
 
 // nestProblems are the functions nested deeper than a person follows at a glance.
-func nestProblems(facts Facts, _ Choices) []Problem {
+func nestProblems(facts Facts, choices Choices) []Problem {
 	found := []Problem{}
 	for _, function := range byMeasure(facts.Functions, func(f Function) int { return f.Depth }) {
-		if function.Depth <= deepNesting {
+		if function.Depth <= choices.limitCount(deepNestingLimit) {
 			continue
 		}
-		found = append(found, problem(NestRule, function.Folder+"/"+function.Name,
-			fmt.Sprintf("%s in %s nests %d levels deep, from line %d.", quote(function.Name), folderLabel(function.Folder), function.Depth, function.Line),
-			"Return early instead of nesting, or extract the inner part into a function of its own."))
+		found = append(found, problem(NestRule, function.key(),
+			fmt.Sprintf("%s in %s nests %d levels deep.", quote(function.label()), function.place(), function.Depth),
+			"Return early instead of nesting, or extract the inner part into a function of its own.").formerly(function.formerKey()))
 	}
-	return firstProblems(found, listedFunctions)
+	return found
 }
 
 // hotspotProblems are the files that change often and whose functions make many decisions: where a change is risky.
-func hotspotProblems(facts Facts, _ Choices) []Problem {
+func hotspotProblems(facts Facts, choices Choices) []Problem {
 	hotspots := []File{}
 	for _, file := range facts.Files {
-		if file.Changes < hotspotChanges || file.Points < hotspotPoints {
+		if file.Changes < choices.limitCount(hotspotChangesLimit) || file.Points < choices.limitCount(hotspotPointsLimit) {
 			continue
 		}
 		hotspots = append(hotspots, file)
@@ -96,7 +96,7 @@ func hotspotProblems(facts Facts, _ Choices) []Problem {
 			fmt.Sprintf("%s changed in %d commits and its functions make %d decisions: every change there is risky.", quote(file.Path), file.Changes, file.Points),
 			"Split it by what changes together, and test the parts that change most."))
 	}
-	return firstProblems(found, listedFindings)
+	return found
 }
 
 // cloneProblems are the groups of functions that hold the same code: a change in one must be made in all of them.
@@ -111,21 +111,21 @@ func cloneProblems(facts Facts, _ Choices) []Problem {
 		if more := len(group.Copies) - 2; more > 0 {
 			said += fmt.Sprintf(", and %d more functions hold them too", more)
 		}
-		found = append(found, problem(CloneRule, fmt.Sprintf("%s:%d", first.Path, first.Line), said+".",
-			"Keep one copy and call it from the others, or move the shared part into a function both of them use."))
+		found = append(found, problem(CloneRule, first.Path+":"+first.Name, said+".",
+			"Keep one copy and call it from the others, or move the shared part into a function both of them use.").formerly(fmt.Sprintf("%s:%d", first.Path, first.Line)))
 	}
-	return firstProblems(found, listedFindings)
+	return found
 }
 
 // knowledgeProblems are the files whose changes one author makes again and again: only they know it. A file only one
 // person ever changed says nothing: there is no one else to tell of it.
-func knowledgeProblems(facts Facts, _ Choices) []Problem {
+func knowledgeProblems(facts Facts, choices Choices) []Problem {
 	owned := []File{}
 	for _, file := range facts.Files {
-		if file.Authors < 2 || file.Changes < knowledgeChanges || file.TopAuthorChanges == 0 {
+		if file.Authors < 2 || file.Changes < choices.limitCount(knowledgeChangesLimit) || file.TopAuthorChanges == 0 {
 			continue
 		}
-		if float64(file.TopAuthorChanges) < knowledgeShare*float64(file.Changes) {
+		if float64(file.TopAuthorChanges) < choices.Limit(knowledgeShareLimit)*float64(file.Changes) {
 			continue
 		}
 		owned = append(owned, file)
@@ -146,7 +146,7 @@ func knowledgeProblems(facts Facts, _ Choices) []Problem {
 			fmt.Sprintf("%s changed in %d commits, %d of them by one author (%d%%): only one person knows it.", quote(file.Path), file.Changes, file.TopAuthorChanges, percent),
 			"Have someone else change it with its author, or write down what it does where the whole team reads it."))
 	}
-	return firstProblems(found, listedFindings)
+	return found
 }
 
 // byMeasure are the functions ordered by one of their facts, the largest first, and then by where they are.
@@ -156,14 +156,40 @@ func byMeasure(functions []Function, measure func(Function) int) []Function {
 		if more := measure(b) - measure(a); more != 0 {
 			return more
 		}
-		return strings.Compare(a.Folder+"/"+a.Name, b.Folder+"/"+b.Name)
+		return strings.Compare(a.key(), b.key())
 	})
 	return ordered
 }
 
+// label is a function as the report names it: `Service.Close` for a method, `parse` for a plain function.
+func (f Function) label() string {
+	if f.Owner == "" {
+		return f.Name
+	}
+	return f.Owner + "." + f.Name
+}
+
+// place is where a function is, as the report says it: its file and line, or its folder for a report kept before
+// the scan named files.
+func (f Function) place() string {
+	if f.Path == "" {
+		return fmt.Sprintf("%s, line %d", folderLabel(f.Folder), f.Line)
+	}
+	return fmt.Sprintf("%s:%d", f.Path, f.Line)
+}
+
+// key names a function across scans: its file and its name, its type's included, so two methods of one name in one
+// folder are two problems.
+func (f Function) key() string { return f.Path + ":" + f.label() }
+
+// formerKey is the key a scan gave a function before it named files and types: its folder and bare name.
+func (f Function) formerKey() string { return f.Folder + "/" + f.Name }
+
 // functionRead is one function a file holds, before the scan says which folder it is in.
 type functionRead struct {
-	Name   string
+	Name string
+	// Owner is the type or class it is a method of; empty for a plain function.
+	Owner  string
 	Line   int
 	Points int
 	Params int

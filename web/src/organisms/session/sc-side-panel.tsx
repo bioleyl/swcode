@@ -1,5 +1,5 @@
 import { createElement, css } from '@jadis/core';
-import { JlAccordionItem, JlBadge, JlButton, JlProgress } from '@syware/jlib';
+import { JlAccordionItem, JlBadge, JlButton, JlDialog, JlField, JlProgress, JlTextarea } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
@@ -90,10 +90,16 @@ export class ScSidePanel extends ScElement {
 
   // The subagent whose details are open, until another is picked.
   private _shownAgent = '';
+  // The problem the person is accepting, while the reason dialog is open.
+  private _accepting: ArchitectureProblem | undefined;
+  // The reason dialog, made at the first acceptance: a session that never accepts keeps no hidden field.
+  private _acceptDialog: JlDialog | undefined;
+  private _acceptField: JlField | undefined;
+  private _acceptReason: JlTextarea | undefined;
 
   readonly events = this.useEvents<{
-    /** The person accepts a problem the report found: its id, kept agreed so the agent follows it. */
-    acceptProblem: string;
+    /** The person accepts a problem the report found: its id and why, kept so it is not proposed again. */
+    acceptProblem: { id: string; reason: string };
     closeTerminal: string;
     /** The person has a problem's suggestion done: a session in the project does it. */
     fixProblem: ArchitectureProblem;
@@ -219,7 +225,7 @@ export class ScSidePanel extends ScElement {
             <div class="servers" />
           </div>
         </JlAccordionItem>
-        <JlAccordionItem class="architecture-section" heading="Architecture" hidden>
+        <JlAccordionItem class="architecture-section" heading="Code health" hidden>
           <JlBadge class="architecture-count" slot="icon" />
           <div class="body">
             <p class="when" />
@@ -247,6 +253,79 @@ export class ScSidePanel extends ScElement {
 
   onConnect(): void {
     this._refs.newTerminal.events.register('press', () => this.events.emit('newTerminal'));
+  }
+
+  /** Opens the reason dialog of one problem: accepting it needs a reason the project keeps. */
+  private openAccept(problem: ArchitectureProblem): void {
+    const dialog = this.acceptDialog();
+    this._accepting = problem;
+    this._acceptField?.error.set('');
+    this._acceptReason?.value.set('');
+    dialog.show();
+  }
+
+  /** Closes the reason dialog, and forgets the problem it was about. */
+  private closeAccept(): void {
+    this._accepting = undefined;
+    this._acceptField?.error.set('');
+  }
+
+  /** Accepts the problem the dialog is about, once a reason says why. */
+  private confirmAccept(): void {
+    const problem = this._accepting;
+    if (problem === undefined) {
+      return;
+    }
+    const reason = this._acceptReason?.value.get().trim() ?? '';
+    if (reason === '') {
+      this._acceptField?.error.set('Say why you accept it.');
+      return;
+    }
+    this.events.emit('acceptProblem', { id: problem.id, reason });
+    this._acceptDialog?.close();
+  }
+
+  /**
+   * The reason dialog, made the first time a problem is accepted: a session that never accepts it keeps no hidden
+   * field of its own, which the app's own pages would otherwise count among their text areas.
+   */
+  private acceptDialog(): JlDialog {
+    if (this._acceptDialog !== undefined) {
+      return this._acceptDialog;
+    }
+    const reason = createElement(JlTextarea, {
+      attrs: { class: 'accept-reason' },
+      props: { required: true, rows: 3 },
+    });
+    const field = createElement(JlField, {
+      attrs: { class: 'accept-field' },
+      props: { hint: 'A false positive, or a problem you chose to live with.', label: 'Why accept it?' },
+    });
+    field.append(reason);
+    const cancel = createElement(JlButton, {
+      attrs: { class: 'accept-cancel', slot: 'actions' },
+      props: { label: 'Cancel' },
+    });
+    const confirm = createElement(JlButton, {
+      attrs: { class: 'accept-confirm', slot: 'actions' },
+      props: { label: 'Accept', variant: 'primary' },
+    });
+    const dialog = createElement(JlDialog, {
+      attrs: { class: 'accept-dialog' },
+      props: {
+        description: 'The agent stops proposing it, and the project keeps why you accepted it.',
+        heading: 'Accept this problem',
+      },
+    });
+    dialog.append(field, cancel, confirm);
+    cancel.events.register('press', () => dialog.close());
+    confirm.events.register('press', () => this.confirmAccept());
+    dialog.events.register('close', () => this.closeAccept());
+    this.shadowRoot?.append(dialog);
+    this._acceptDialog = dialog;
+    this._acceptField = field;
+    this._acceptReason = reason;
+    return dialog;
   }
 
   /** A subagent's row was pressed: its details open, and follow it while it works. */
@@ -408,16 +487,25 @@ export class ScSidePanel extends ScElement {
       props: { label: 'Fix it', size: 'sm', variant: 'primary' },
     });
     fix.events.register('press', () => this.events.emit('fixProblem', problem));
+    const accepted = problem.decided === 'accepted';
     const accept = createElement(JlButton, {
       attrs: { class: 'accept' },
-      props: { label: 'Accept', size: 'sm', variant: problem.decided === 'agreed' ? 'primary' : 'ghost' },
+      props: {
+        disabled: accepted,
+        label: accepted ? 'Accepted' : 'Accept',
+        size: 'sm',
+        variant: accepted ? 'primary' : 'ghost',
+      },
     });
-    accept.events.register('press', () => this.events.emit('acceptProblem', problem.id));
+    accept.events.register('press', () => this.openAccept(problem));
     return (
       <div class="problem" title={problem.suggest}>
         <div class="stated">
           <span class="rule">{rule}</span>
           <span class="said">{problem.said}</span>
+          <span class="reason" hidden={problem.reason === undefined}>
+            {problem.reason ?? ''}
+          </span>
           <span class="suggest">{problem.suggest}</span>
         </div>
         <div class="acts">

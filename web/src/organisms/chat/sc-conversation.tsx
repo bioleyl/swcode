@@ -101,9 +101,7 @@ const restoredText = (count: number): string =>
 
 // The structure the analyses read in the code a turn left: what it found that the person has not decided of.
 const warningLine = (count: number): string =>
-  count === 1
-    ? 'The structure of the project: 1 thing worth a decision'
-    : `The structure of the project: ${count} things worth a decision`;
+  count === 1 ? 'Code health: 1 thing worth a decision' : `Code health: ${count} things worth a decision`;
 
 /**
  * The conversation of a session, drawn from its events as they come: messages, tool calls, the permission

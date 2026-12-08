@@ -154,34 +154,41 @@ func (s *Service) runTurnIn(ctx context.Context, session *live, turn *runningTur
 	s.checkArchitecture(session, ready, turn)
 }
 
-// remindedEvery is how many turns of the session come between two of one and the same problem: a problem the person
-// leaves alone is told of again once this many have come after the one that named it, so it is not forgotten.
-const remindedEvery = 5
+// toldFindings is how many of the problems a turn brought its warning names: the architecture tool lists the rest.
+const toldFindings = 10
+
+// firstOf is the first items of a list, at most limit of them.
+func firstOf[T any](items []T, limit int) []T {
+	if len(items) > limit {
+		return items[:limit]
+	}
+	return items
+}
 
 // checkArchitecture reads the project's structure again once a turn that changed files ended, and tells the person
-// of what the analyses found that they have not decided of. Nothing of a chat, of a project that turned the
-// architecture off, or of a turn that changed no file.
-//
-// A problem the session has already told them of is not told of again until remindedEvery turns that changed files
-// have come after it: the code changes around it, but the person's answer to it does not.
+// and the model what the turn brought: the problems the analyses find now that they did not find before it, and that
+// nobody decided on. Nothing of a chat, of a project that turned the architecture off, of a turn that changed no file,
+// or of a project whose structure was never kept, since nothing then says what was there before. A change made by
+// hand during the turn counts as the turn's.
 //
 // It runs beside the session's own work, on a context that outlives the turn: the scan reads every source file of
-// the project, which takes as long as the project is, and the turn is over by then whatever it finds.
+// the project, which takes as long as the project is, and the turn is over by then whatever it finds. The model reads
+// the event at its next turn.
 func (s *Service) checkArchitecture(session *live, ready prepared, turn *runningTurn) {
 	if len(turn.changed) == 0 || !ready.where.architecture || ready.where.host == nil || session.meta.Workspace == "" {
 		return
 	}
-	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace}
+	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace, Folder: s.deps.ArchitectureFolder, Place: session.meta.Host}
 	now := s.deps.Now()
 	ctx, stop := context.WithCancel(context.Background())
 	s.mu.Lock()
-	warned, changed := warnedOf(session.events)
 	session.stopScan = stop
 	s.mu.Unlock()
 	s.turns.Add(1)
 	go func() {
 		defer s.turns.Done()
 		defer stop()
+		before, had := store.Load(ctx)
 		kept, err := store.Read(ctx, now)
 		if err != nil {
 			// A scan stopped because its session went says nothing: its folder is gone, and no one is told.
@@ -190,11 +197,11 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 			}
 			return
 		}
+		if !had {
+			return
+		}
 		findings := []protocol.ArchitectureFinding{}
-		for _, problem := range kept.Undecided() {
-			if last, seen := warned[problem.ID]; seen && changed-last <= remindedEvery {
-				continue
-			}
+		for _, problem := range firstOf(kept.NewSince(before), toldFindings) {
 			findings = append(findings, protocol.ArchitectureFinding{
 				ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
 			})
@@ -212,22 +219,12 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 	}()
 }
 
-// warnedOf is, for each problem the session's warnings named, the number of the turn that last named it, counted in
-// the turns that changed files — the ones a scan ran after. A problem none of them named is new to this session.
-func warnedOf(events []protocol.SessionEvent) (map[string]int, int) {
-	warned := map[string]int{}
-	changed := 0
-	for _, event := range events {
-		switch value := event.Value.(type) {
-		case protocol.SessionEventArchitectureChecked:
-			for _, finding := range value.Findings {
-				warned[finding.ID] = changed
-			}
-		case protocol.SessionEventCheckpointSaved:
-			changed++
-		}
+// architectureTurnOf is what a turn tells the model of the architecture; nil where the project does not read it.
+func architectureTurnOf(reads bool) *tools.ArchitectureTurn {
+	if !reads {
+		return nil
 	}
-	return warned, changed
+	return tools.NewArchitectureTurn()
 }
 
 // keepFilesOf takes the restore point of a coding turn, and works through a host that keeps each file before it is
@@ -282,6 +279,7 @@ func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place
 	}
 	if !where.architecture {
 		box = box.Without(protocol.ToolNameArchitecture)
+		box = box.Without(protocol.ToolNameAcceptproblem)
 	}
 	if s.deps.ServerTools == nil {
 		return box
@@ -352,6 +350,9 @@ func (s *Service) hostFor(session *live, turn *runningTurn, ready prepared, sees
 		Host:      where.host,
 		HostRef:   session.meta.Host,
 		AfterEdit: s.afterEditOf(session),
+		// Only the main agent's edits are told of what they bring: a subagent outlives the turn and keeps no decision.
+		Architecture:       architectureTurnOf(where.architecture),
+		ArchitectureFolder: s.deps.ArchitectureFolder,
 		InTerminal: func(callID string, terminal protocol.Terminal) func(asks bool) {
 			s.mu.Lock()
 			s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})

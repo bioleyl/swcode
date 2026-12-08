@@ -31,7 +31,7 @@ func setUp(t *testing.T) *fixture {
 	workspace := t.TempDir()
 	host := hosts.NewLocalHost(hosts.LocalOptions{Home: workspace, ScratchRoot: filepath.Join(workspace, ".scratch")})
 	t.Cleanup(host.Close)
-	return &fixture{t: t, tc: &Context{CallID: "call-1", Host: host, ReadFiles: NewReadFiles(), Workspace: workspace}, workspace: workspace}
+	return &fixture{t: t, tc: &Context{ArchitectureFolder: t.TempDir(), CallID: "call-1", Host: host, ReadFiles: NewReadFiles(), Workspace: workspace}, workspace: workspace}
 }
 
 func (f *fixture) put(path, text string) {

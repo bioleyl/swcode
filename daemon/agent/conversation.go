@@ -19,6 +19,9 @@ const (
 	userSeparator = "\n\n"
 	// shownNote: the screenshots a model asked to see follow the results of its calls, a tool result is text only.
 	shownNote = "[The screenshots you asked to see, in the order of your calls.]"
+	// architectureHeader opens what the project's structure, read again after a turn that changed files, shows the
+	// turn brought.
+	architectureHeader = "[Your last turn brought what the project's code health analyses call a problem. Tell the person of it in your answer unless the message below asks for something else: fix it only when it is in code this message has you change anyway, call acceptproblem with the id and why when the code is right as it is, and do not start a fix the person did not ask for:]"
 	// conciseNote follows the words of a message sent in token economy.
 	conciseNote = "Be concise."
 	// timeLayout is when a message was sent, as the person reads a clock.
@@ -120,6 +123,8 @@ func messagesOf(event protocol.SessionEvent, results map[string]callResult, pict
 		return []llm.Message{{Content: LoadedSkillText(value), Role: llm.RoleUser}}
 	case protocol.SessionEventSubagentReport:
 		return []llm.Message{{Content: reportOf(value), Role: llm.RoleUser}}
+	case protocol.SessionEventArchitectureChecked:
+		return []llm.Message{{Content: architectureOf(value), Role: llm.RoleUser}}
 	case protocol.SessionEventAssistantMessage:
 		return replyMessages(value, results, pictures)
 	}
@@ -133,6 +138,16 @@ func reportOf(report protocol.SessionEventSubagentReport) string {
 		parts = append(parts, report.Note)
 	}
 	return strings.Join(parts, userSeparator)
+}
+
+// architectureOf is what the model reads of the problems its last turn brought: each with what could be done, and
+// its id.
+func architectureOf(checked protocol.SessionEventArchitectureChecked) string {
+	lines := []string{architectureHeader}
+	for _, finding := range checked.Findings {
+		lines = append(lines, fmt.Sprintf("- [%s] %s %s (id %s)", finding.Label, finding.Said, finding.Suggest, finding.ID))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // replyMessages is a reply, then each of its calls' results, then the screenshots they showed.

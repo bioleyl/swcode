@@ -17,7 +17,11 @@ var (
 	_ = utf8.RuneCountInString
 )
 
-var ArchitectureDecisions = []ArchitectureDecision{ArchitectureDecisionAgreed, ArchitectureDecisionRefused}
+var ArchitectureAcceptors = []ArchitectureAcceptor{ArchitectureAcceptorPerson, ArchitectureAcceptorAgent}
+
+var ArchitectureAnswers = []ArchitectureAnswer{ArchitectureAnswerAccepted, ArchitectureAnswerUndecided}
+
+var ArchitectureDecisions = []ArchitectureDecision{ArchitectureDecisionAccepted}
 
 var PermissionModes = []PermissionMode{PermissionModeAuto, PermissionModeAcceptEdits, PermissionModeAsk}
 
@@ -75,7 +79,7 @@ var SessionKinds = []SessionKind{SessionKindCode, SessionKindChat}
 
 var SessionStatuses = []SessionStatus{SessionStatusIdle, SessionStatusWorking, SessionStatusWaiting}
 
-var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
+var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
 
 var TurnOutcomes = []TurnOutcome{TurnOutcomeDone, TurnOutcomeStopped, TurnOutcomeFailed, TurnOutcomeLimit}
 
@@ -152,17 +156,48 @@ var pattern4 = regexp.MustCompile("^[^/\\\\]+$")
 
 var pattern5 = regexp.MustCompile("^\\d{6}$")
 
+type ArchitectureAcceptor string
+
+const (
+	ArchitectureAcceptorPerson ArchitectureAcceptor = "person"
+	ArchitectureAcceptorAgent  ArchitectureAcceptor = "agent"
+)
+
+// Valid tells whether v is one of the ArchitectureAcceptor values.
+func (v ArchitectureAcceptor) Valid() bool {
+	switch v {
+	case ArchitectureAcceptorPerson, ArchitectureAcceptorAgent:
+		return true
+	}
+	return false
+}
+
+type ArchitectureAnswer string
+
+const (
+	ArchitectureAnswerAccepted  ArchitectureAnswer = "accepted"
+	ArchitectureAnswerUndecided ArchitectureAnswer = "undecided"
+)
+
+// Valid tells whether v is one of the ArchitectureAnswer values.
+func (v ArchitectureAnswer) Valid() bool {
+	switch v {
+	case ArchitectureAnswerAccepted, ArchitectureAnswerUndecided:
+		return true
+	}
+	return false
+}
+
 type ArchitectureDecision string
 
 const (
-	ArchitectureDecisionAgreed  ArchitectureDecision = "agreed"
-	ArchitectureDecisionRefused ArchitectureDecision = "refused"
+	ArchitectureDecisionAccepted ArchitectureDecision = "accepted"
 )
 
 // Valid tells whether v is one of the ArchitectureDecision values.
 func (v ArchitectureDecision) Valid() bool {
 	switch v {
-	case ArchitectureDecisionAgreed, ArchitectureDecisionRefused:
+	case ArchitectureDecisionAccepted:
 		return true
 	}
 	return false
@@ -399,6 +434,7 @@ const (
 	ToolNameSkill              ToolName = "skill"
 	ToolNameNotes              ToolName = "notes"
 	ToolNameArchitecture       ToolName = "architecture"
+	ToolNameAcceptproblem      ToolName = "acceptproblem"
 	ToolNameTodo               ToolName = "todo"
 	ToolNameClosetodo          ToolName = "closetodo"
 	ToolNameWorkflow           ToolName = "workflow"
@@ -417,7 +453,7 @@ const (
 // Valid tells whether v is one of the ToolName values.
 func (v ToolName) Valid() bool {
 	switch v {
-	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
+	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
 		return true
 	}
 	return false
@@ -625,15 +661,17 @@ func (v Restart) Valid() bool {
 }
 
 type ArchitectureChoiceAsked struct {
-	Forbidden []string `json:"forbidden,omitempty"`
-	Layers    []string `json:"layers,omitempty"`
-	On        bool     `json:"on,omitempty"`
-	RuleID    string   `json:"ruleId,omitempty"`
+	Forbidden  []string           `json:"forbidden,omitempty"`
+	Layers     []string           `json:"layers,omitempty"`
+	On         bool               `json:"on,omitempty"`
+	RuleID     string             `json:"ruleId,omitempty"`
+	Thresholds map[string]float64 `json:"thresholds,omitempty"`
 }
 
 type ArchitectureDecisionAsked struct {
-	Decision  ArchitectureDecision `json:"decision"`
-	ProblemID string               `json:"problemId"`
+	Decision  ArchitectureAnswer `json:"decision"`
+	ProblemID string             `json:"problemId"`
+	Reason    string             `json:"reason,omitempty"`
 }
 
 func (v *ArchitectureDecisionAsked) UnmarshalJSON(data []byte) error {
@@ -695,11 +733,13 @@ func (v *ArchitectureFolder) Normalize() error {
 }
 
 type ArchitectureProblem struct {
-	Decided ArchitectureDecision `json:"decided,omitempty"`
-	ID      string               `json:"id"`
-	Rule    string               `json:"rule"`
-	Said    string               `json:"said"`
-	Suggest string               `json:"suggest"`
+	AcceptedBy ArchitectureAcceptor `json:"acceptedBy,omitempty"`
+	Decided    ArchitectureDecision `json:"decided,omitempty"`
+	ID         string               `json:"id"`
+	Reason     string               `json:"reason,omitempty"`
+	Rule       string               `json:"rule"`
+	Said       string               `json:"said"`
+	Suggest    string               `json:"suggest"`
 }
 
 func (v *ArchitectureProblem) UnmarshalJSON(data []byte) error {
@@ -714,6 +754,9 @@ func (v *ArchitectureProblem) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *ArchitectureProblem) Normalize() error {
+	if v.AcceptedBy != "" && !v.AcceptedBy.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "acceptedBy", v.AcceptedBy)
+	}
 	if v.Decided != "" && !v.Decided.Valid() {
 		return fmt.Errorf("%s: unknown value %q", "decided", v.Decided)
 	}
@@ -727,17 +770,27 @@ type ArchitectureRule struct {
 	Said  string `json:"said"`
 }
 
+type ArchitectureThreshold struct {
+	Default float64 `json:"default"`
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Said    string  `json:"said"`
+	Value   float64 `json:"value"`
+	Whole   bool    `json:"whole"`
+}
+
 type ArchitectureView struct {
-	Derived   string                `json:"derived,omitempty"`
-	Folders   []ArchitectureFolder  `json:"folders"`
-	Forbidden []string              `json:"forbidden"`
-	Layers    []string              `json:"layers"`
-	More      bool                  `json:"more"`
-	Problem   string                `json:"problem,omitempty"`
-	Problems  []ArchitectureProblem `json:"problems"`
-	Read      map[string]int        `json:"read"`
-	Rules     []ArchitectureRule    `json:"rules"`
-	Skipped   int                   `json:"skipped"`
+	Derived    string                  `json:"derived,omitempty"`
+	Folders    []ArchitectureFolder    `json:"folders"`
+	Forbidden  []string                `json:"forbidden"`
+	Layers     []string                `json:"layers"`
+	More       bool                    `json:"more"`
+	Problem    string                  `json:"problem,omitempty"`
+	Problems   []ArchitectureProblem   `json:"problems"`
+	Read       map[string]int          `json:"read"`
+	Rules      []ArchitectureRule      `json:"rules"`
+	Skipped    int                     `json:"skipped"`
+	Thresholds []ArchitectureThreshold `json:"thresholds"`
 }
 
 func (v ArchitectureView) MarshalJSON() ([]byte, error) {
@@ -761,12 +814,15 @@ func (v ArchitectureView) MarshalJSON() ([]byte, error) {
 	if p.Rules == nil {
 		p.Rules = []ArchitectureRule{}
 	}
+	if p.Thresholds == nil {
+		p.Thresholds = []ArchitectureThreshold{}
+	}
 	return json.Marshal(p)
 }
 
 func (v *ArchitectureView) UnmarshalJSON(data []byte) error {
 	type plain ArchitectureView
-	p := plain{Folders: []ArchitectureFolder{}, Forbidden: []string{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Read: map[string]int{}, Rules: []ArchitectureRule{}, Skipped: 0}
+	p := plain{Folders: []ArchitectureFolder{}, Forbidden: []string{}, Layers: []string{}, More: false, Problems: []ArchitectureProblem{}, Read: map[string]int{}, Rules: []ArchitectureRule{}, Skipped: 0, Thresholds: []ArchitectureThreshold{}}
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}

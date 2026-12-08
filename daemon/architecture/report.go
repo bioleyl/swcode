@@ -14,7 +14,8 @@ const (
 	unstableFanIn = 3
 	// unstableShare is the share of its own edges that makes a folder unstable: out / (in + out).
 	unstableShare = 0.7
-	// chainReach is how far a folder's changes reach through the graph before the report says so.
+	// chainReach is how many folders a folder may depend on, through what it uses and what those use, before the report
+	// says so.
 	chainReach = 6
 	// twinShare is how alike two folders' reaches must be before the report calls them near-twins.
 	twinShare = 0.8
@@ -88,6 +89,10 @@ type Facts struct {
 	FileCircles [][]string `json:"fileCircles,omitempty"`
 	// Together are the pairs of folders that change in the same commit, the most often first.
 	Together []Pair `json:"together,omitempty"`
+	// Sources are the source files the scan read, and Module the module path a Go import of the project starts with:
+	// what an edit's imports are resolved against, without listing the project again.
+	Sources []string `json:"sources,omitempty"`
+	Module  string   `json:"module,omitempty"`
 }
 
 // Folder is one part of the project: a folder that holds source files of its own.
@@ -108,6 +113,9 @@ type Folder struct {
 	UI bool `json:"ui,omitempty"`
 	// Facade tells whether every file in it only re-exports another: a facade holds no code of its own to test.
 	Facade bool `json:"facade,omitempty"`
+	// LoadedBy is the folder that loads this one's files through a glob (`import.meta.glob('./pages/**/*.ts')`), if
+	// one does: the folders one glob loads are the parts of one set.
+	LoadedBy string `json:"loadedBy,omitempty"`
 	// Entry tells whether one of its source files is a way into the project.
 	Entry bool `json:"entry"`
 }
@@ -115,6 +123,9 @@ type Folder struct {
 // Function is one a complexity analysis read: where it is, and how many decisions it makes.
 type Function struct {
 	Folder string `json:"folder"`
+	// Path is the file it is in; Owner the type or class it is a method of, empty for a plain function.
+	Path   string `json:"path"`
+	Owner  string `json:"owner,omitempty"`
 	Name   string `json:"name"`
 	Line   int    `json:"line"`
 	Points int    `json:"points"`
@@ -163,6 +174,10 @@ type Problem struct {
 	Rule    string `json:"rule"`
 	Said    string `json:"said"`
 	Suggest string `json:"suggest"`
+	// formerID is the id an older scan gave the same problem, so a decision kept under it is not lost.
+	formerID string
+	// places are the folders or files the problem is about, as its id names them: what a report of one folder keeps.
+	places []string
 }
 
 // analysis is what one of the analyses finds in the facts.
@@ -192,25 +207,52 @@ var analyses = map[string]analysis{
 	ForbiddenRule:   forbiddenProblems,
 }
 
+// listedPerRule is how many problems one analysis lists in the report, for the analyses that may find many: one of
+// them must not fill the report alone. A problem past it is still found, so a decision on it is kept.
+var listedPerRule = map[string]int{
+	ChainRule:      listedChains,
+	TwinRule:       listedTwins,
+	ComplexityRule: listedFunctions,
+	LongRule:       listedFunctions,
+	ParameterRule:  listedFunctions,
+	NestRule:       listedFunctions,
+	HotspotRule:    listedFindings,
+	CloneRule:      listedFindings,
+	KnowledgeRule:  listedFindings,
+	StableRule:     listedFindings,
+	ForbiddenRule:  listedFindings,
+}
+
 // problems is what the structure does that is worth a decision, by the analyses the project reads, in the order the
 // page lists them.
 func (f Facts) problems(choices Choices) []Problem {
-	found := f.allProblems(choices)
+	found := f.listedProblems(choices)
 	if len(found) > listedProblems {
 		return found[:listedProblems]
 	}
 	return found
 }
 
-// allProblems is every problem the structure has, listed or not.
-func (f Facts) allProblems(choices Choices) []Problem {
+// listedProblems is what each analysis the project reads lists: its first problems, up to what it may list.
+func (f Facts) listedProblems(choices Choices) []Problem {
 	found := []Problem{}
 	for _, rule := range choices.Read() {
 		find, known := analyses[rule.ID]
 		if !known {
 			continue
 		}
-		found = append(found, find(f, choices)...)
+		found = append(found, firstProblems(find(f, choices), rule.ID)...)
+	}
+	return found
+}
+
+// allProblems is every problem the structure has, listed in the report or not.
+func (f Facts) allProblems(choices Choices) []Problem {
+	found := []Problem{}
+	for _, rule := range choices.Read() {
+		if find, known := analyses[rule.ID]; known {
+			found = append(found, find(f, choices)...)
+		}
 	}
 	return found
 }
@@ -218,12 +260,50 @@ func (f Facts) allProblems(choices Choices) []Problem {
 // problem is one problem, its id made of the analysis and what it is about, so the same problem keeps its id across
 // scans and a decision on it survives the code changing around it.
 func problem(rule, key, said, suggest string) Problem {
-	return Problem{ID: rule + ":" + key, Rule: rule, Said: said, Suggest: suggest}
+	return Problem{ID: rule + ":" + key, Rule: rule, Said: said, Suggest: suggest, places: placesOf(rule, key)}
 }
 
-// firstProblems are the first problems of one analysis: an analysis that finds many may not fill the whole report.
-func firstProblems(found []Problem, limit int) []Problem {
-	if len(found) > limit {
+// placesOf are the folders or files a problem's key names: the members of a group by "+", the two ends of a
+// dependency by "->", and the file of a function, its name after the last ":".
+func placesOf(rule, key string) []string {
+	if functionRules[rule] {
+		if file, _, named := strings.Cut(key, ":"); named {
+			return []string{file}
+		}
+	}
+	places := []string{}
+	for _, group := range strings.Split(key, "->") {
+		places = append(places, strings.Split(group, "+")...)
+	}
+	return places
+}
+
+// functionRules are the analyses whose problem is one function, or a copy of one, named by its file.
+var functionRules = map[string]bool{ComplexityRule: true, LongRule: true, ParameterRule: true, NestRule: true, CloneRule: true}
+
+// Within tells whether a problem is about the folder, or something in it; every problem is within the project's own
+// folder, named "".
+func (p Problem) Within(folder string) bool {
+	if folder == "" {
+		return true
+	}
+	for _, place := range p.places {
+		if place == folder || strings.HasPrefix(place, folder+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// formerly is a problem with the id an older scan gave it.
+func (p Problem) formerly(key string) Problem {
+	p.formerID = p.Rule + ":" + key
+	return p
+}
+
+// firstProblems are the first problems of one analysis, as many as it may list in the report.
+func firstProblems(found []Problem, rule string) []Problem {
+	if limit, capped := listedPerRule[rule]; capped && len(found) > limit {
 		return found[:limit]
 	}
 	return found

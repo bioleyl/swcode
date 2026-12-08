@@ -29,6 +29,7 @@ export type IconName =
   | 'gamepad'
   | 'git-branch'
   | 'globe'
+  | 'heart-pulse'
   | 'image'
   | 'info'
   | 'key-round'

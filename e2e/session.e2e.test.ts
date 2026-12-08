@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -78,8 +78,7 @@ describe('the workspace’s git state', () => {
 
   it('names the branch beside the folder, then what the turn left uncommitted', async () => {
     const rig = await start(EDIT_FLOW);
-    // The project keeps its structure in .swcode/, the folder its tooling owns: a project of its own leaves it out.
-    writeFileSync(join(rig.workspace, '.gitignore'), '.swcode/\n');
+    // The daemon keeps the project's structure in its own data folder: nothing of swcode's enters the git state.
     git(rig.workspace, 'init', '-q', '-b', 'main');
     git(rig.workspace, 'add', '-A');
     git(rig.workspace, 'commit', '-q', '-m', 'first');

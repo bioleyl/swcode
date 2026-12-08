@@ -100,7 +100,7 @@ func parseSource(name, text string) (*gotreesitter.Tree, *gotreesitter.Language,
 
 // readTree is what a file holds, read by the grammar of its language: what it imports, whether it is a way into the
 // project, and what each of its functions is. The second result tells whether a grammar read the file at all.
-func readTree(name, text string) (imports []string, entry bool, functions []functionRead, ok bool) {
+func readTree(name, text string, choices Choices) (imports []string, entry bool, functions []functionRead, ok bool) {
 	tree, lang, ok := parseSource(name, text)
 	if !ok {
 		return nil, false, nil, false
@@ -110,7 +110,7 @@ func readTree(name, text string) (imports []string, entry bool, functions []func
 	root := tree.RootNode()
 	language := lang.Name
 	imports = treeImports(root, lang, source, language)
-	functions = functionsIn(root, lang, source, language)
+	functions = functionsIn(root, lang, source, choices)
 	return imports, treeEntry(root, lang, source, language, functions), functions, true
 }
 
@@ -161,7 +161,9 @@ func hasMainPackage(root *gotreesitter.Node, lang *gotreesitter.Language, source
 
 // functionsIn are the functions a file declares, with what each is worth reading by: how many decisions it makes,
 // how many parameters it takes, how many lines it holds and how deep it nests.
-func functionsIn(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte, language string) []functionRead {
+func functionsIn(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte, choices Choices) []functionRead {
+	language := lang.Name
+	cloneLines := choices.limitCount(cloneLinesLimit)
 	functions := []functionRead{}
 	walkNodes(root, func(node *gotreesitter.Node) {
 		if !functionNodeType(node.Type(lang), language) {
@@ -174,6 +176,7 @@ func functionsIn(root *gotreesitter.Node, lang *gotreesitter.Language, source []
 		body := node.ChildByFieldName("body", lang)
 		function := functionRead{
 			Name:   name,
+			Owner:  functionOwner(node, lang, source),
 			Line:   int(node.StartPoint().Row) + 1,
 			Points: decisionPoints(node, lang, source),
 			Params: parameterCount(node, lang, source),
@@ -246,6 +249,61 @@ func functionName(node *gotreesitter.Node, lang *gotreesitter.Language, source [
 		}
 	}
 	return "", false
+}
+
+// ownerNodeTypes are the declarations a method belongs to, with the field each names its type in.
+var ownerNodeTypes = map[string]string{
+	"class_declaration":     "name",
+	"class_definition":      "name",
+	"class_specifier":       "name",
+	"class":                 "name",
+	"interface_declaration": "name",
+	"enum_declaration":      "name",
+	"record_declaration":    "name",
+	"struct_declaration":    "name",
+	"impl_item":             "type",
+	"trait_item":            "name",
+	"module":                "name",
+}
+
+// functionOwner is the type a method belongs to: a Go method's receiver, or the class, impl or module that declares
+// it. Empty for a plain function, and for one declared inside another function, which belongs to that function.
+func functionOwner(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) string {
+	if receiver := node.ChildByFieldName("receiver", lang); receiver != nil && receiver.NamedChildCount() > 0 {
+		// The receiver's name comes first (`s *Service`): its type is what the method belongs to.
+		if typed := receiver.NamedChild(0).ChildByFieldName("type", lang); typed != nil {
+			return firstTypeName(typed, lang, source)
+		}
+		return ""
+	}
+	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+		kind := parent.Type(lang)
+		if field, owns := ownerNodeTypes[kind]; owns {
+			if name := parent.ChildByFieldName(field, lang); name != nil {
+				return firstTypeName(name, lang, source)
+			}
+			return ""
+		}
+		if functionNodeType(kind, lang.Name) {
+			return ""
+		}
+	}
+	return ""
+}
+
+// firstTypeName is the first name a type holds: `Service` of `*Service`, `List` of `List[T]`.
+func firstTypeName(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) string {
+	found := ""
+	walkNodes(node, func(child *gotreesitter.Node) {
+		if found != "" {
+			return
+		}
+		switch child.Type(lang) {
+		case "type_identifier", "identifier", "constant", "name":
+			found = child.Text(source)
+		}
+	})
+	return found
 }
 
 // logicLines is how many lines a function holds beside its markup: a page that writes a template is long on the page,
@@ -479,18 +537,27 @@ func includeTreeImport(node *gotreesitter.Node, lang *gotreesitter.Language, sou
 	return includeSpec(node.Text(source))
 }
 
+// scriptLoaders are the calls that load a module by path: `require`, a dynamic `import`, and Vite's
+// `import.meta.glob`, whose pattern names the folder it loads from (`./pages/*.ts` reaches `pages`).
+var scriptLoaders = map[string]bool{"require": true, "import": true, "import.meta.glob": true}
+
 // scriptTreeImports are what a JavaScript or TypeScript file imports: an import or re-export, and a require or
 // dynamic import of a relative path. A package by name is no part of the project.
 func scriptTreeImports(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) []string {
 	switch node.Type(lang) {
 	case "import_statement", "export_statement":
-		return relativeSpecs(stringSpecs(node, lang, source))
-	case "call_expression":
-		called := node.ChildByFieldName("function", lang)
-		if called == nil || (called.Text(source) != "require" && called.Text(source) != "import") {
+		// Only the module it names: an exported declaration holds strings of its own (`split('.')`), none an import.
+		from := node.ChildByFieldName("source", lang)
+		if from == nil {
 			return nil
 		}
-		return relativeSpecs(stringSpecs(node, lang, source))
+		return relativeSpecs(stringSpecs(from, lang, source))
+	case "call_expression":
+		called := node.ChildByFieldName("function", lang)
+		if called == nil || !scriptLoaders[called.Text(source)] {
+			return nil
+		}
+		return relativeSpecs(stringSpecs(node.ChildByFieldName("arguments", lang), lang, source))
 	}
 	return nil
 }

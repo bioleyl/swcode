@@ -126,6 +126,8 @@ type Deps struct {
 	// ArchitectureOff tells whether a folder's project turned the architecture report off for its sessions: they
 	// are then neither told of the project's structure nor given the tool that reads it.
 	ArchitectureOff func(path string, host protocol.HostRef) bool
+	// ArchitectureFolder is where the projects' structures are kept, one file each; empty keeps none.
+	ArchitectureFolder string
 	// SandboxHidden are folders of this computer no sandboxed command sees: the daemon's own data.
 	SandboxHidden []string
 	// Todos are the projects' todos, which the agent opens and closes.

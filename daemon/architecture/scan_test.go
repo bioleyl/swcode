@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,10 +30,16 @@ func project(t *testing.T, files map[string]string) (*hosts.LocalHost, string) {
 	return hosts.NewLocalHost(hosts.LocalOptions{Home: folder}), folder
 }
 
-// scan is what reading the code of a project finds.
+// scan is what reading the code of a project finds, by the thresholds the project starts with.
 func scan(t *testing.T, host *hosts.LocalHost, folder string) Facts {
 	t.Helper()
-	facts, err := Scan(context.Background(), host, folder, folder)
+	return scanWith(t, host, folder, Choices{})
+}
+
+// scanWith is what reading the code of a project finds, by the choices it is given.
+func scanWith(t *testing.T, host *hosts.LocalHost, folder string, choices Choices) Facts {
+	t.Helper()
+	facts, err := Scan(context.Background(), host, ScanOptions{Workspace: folder, Folder: folder, Choices: choices})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +72,26 @@ func said(problems []Problem) string {
 		lines = append(lines, problem.Rule+": "+problem.Said+" —— "+problem.Suggest)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func TestAScriptReachesOnlyTheModulesItImportsNotTheStringsItExports(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"src/index.ts":         "export const shown = 1;\n",
+		"src/lib/number.ts":    "export const decimals = (text: string) => text.split('.')[1] ?? '../view/page';\n",
+		"src/shop/reexport.ts": "export { shown } from '../index';\n",
+		"src/view/page.ts":     "import type { Rig } from '../types/rig';\n\nexport const load = () => import('../lib/number');\nexport const rig: Rig = {};\n",
+		"src/types/rig.ts":     "export interface Rig {}\n",
+	})
+	facts := scan(t, host, folder)
+	if got := reaches(facts, "src/lib"); len(got) > 0 {
+		t.Fatalf("src/lib reaches %v, want nothing: its strings are no imports", got)
+	}
+	if got := reaches(facts, "src/shop"); !slices.Equal(got, []string{"src"}) {
+		t.Fatalf("src/shop reaches %v, want src (its re-export)", got)
+	}
+	if got := reaches(facts, "src/view"); !slices.Equal(got, []string{"src/lib", "src/types"}) {
+		t.Fatalf("src/view reaches %v, want src/lib (a dynamic import) and src/types (a type import)", got)
+	}
 }
 
 func TestAScanReadsTheFoldersAndWhatTheyReachInto(t *testing.T) {
@@ -224,6 +251,130 @@ func TestAScriptTestHelperIsNotPartOfTheStructure(t *testing.T) {
 	}
 }
 
+func TestWhatAPackageGivesAppsIsAWayIn(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"package.json":        `{"exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}, "./atoms/*": "./dist/atoms/*.js"}}`,
+		"src/index.ts":        "export { button } from './atoms/button';\nexport { id } from './lib/id';\n",
+		"src/atoms/button.ts": "export const button = 1;\n",
+		"src/lib/id.ts":       "export const id = 1;\n",
+		"src/unused/old.ts":   "export const old = 1;\n",
+	})
+	facts := scan(t, host, folder)
+	for _, each := range facts.Folders {
+		if each.Path == "src" && !each.Entry {
+			t.Fatal("src, whose index the package gives apps as dist/index.js, is no way in")
+		}
+		if each.Path == "src/unused" && each.Entry {
+			t.Fatal("a folder the package does not name is a way in")
+		}
+	}
+}
+
+func TestAWayInATestImportsStaysThePackagesOwn(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"package.json":           `{"exports": {".": "./dist/index.js"}}`,
+		"src/index.ts":           "export { panel } from './organisms/panel';\n",
+		"src/organisms/panel.ts": "export const panel = 1;\n",
+		"tests/index.test.ts":    "import { panel } from '../src/index';\n\nexport const seen = panel;\n",
+	})
+	facts := scan(t, host, folder)
+	seen := map[string]bool{}
+	for _, each := range facts.Folders {
+		seen[each.Path] = true
+	}
+	if !seen["src"] || !seen["src/organisms"] {
+		t.Fatalf("the package's way in and what it reaches went with the test that imports it: %v", seen)
+	}
+}
+
+func TestAGlobImportReachesTheFolderItLoadsFrom(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"site/docs/registry.ts":         "export const pages = import.meta.glob('./pages/*.doc.ts', { import: 'doc' });\n",
+		"site/docs/pages/button.doc.ts": "export const doc = { name: 'button' };\n",
+	})
+	facts := scan(t, host, folder)
+	if got := reaches(facts, "site/docs"); !slices.Equal(got, []string{"site/docs/pages"}) {
+		t.Fatalf("site/docs reaches %v, want site/docs/pages, which its glob loads", got)
+	}
+}
+
+func TestAGlobGoingDownReachesEveryFolderItLoadsFrom(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"site/docs/registry.ts":               "export const pages = import.meta.glob('./pages/**/*.doc.ts', { import: 'doc' });\n",
+		"site/docs/pages/forms/button.doc.ts": "export const doc = { name: 'button' };\n",
+		"site/docs/pages/layout/stack.doc.ts": "export const doc = { name: 'stack' };\n",
+		"site/docs/pages/layout/notes.md.ts":  "export const notes = 1;\n",
+		"tests/pages.test.ts":                 "const pages = import.meta.glob('../site/docs/pages/**/*.doc.ts');\nexport default pages;\n",
+	})
+	facts := scan(t, host, folder)
+	want := []string{"site/docs/pages/forms", "site/docs/pages/layout"}
+	if got := reaches(facts, "site/docs"); !slices.Equal(got, want) {
+		t.Fatalf("site/docs reaches %v, want %v, the folders its glob loads from", got, want)
+	}
+	for _, each := range facts.Folders {
+		if strings.HasPrefix(each.Path, "site/docs/pages/") && !each.Tested {
+			t.Fatalf("%s is not tested, although a test loads it through a glob", each.Path)
+		}
+	}
+}
+
+func TestTheFoldersOneGlobLoadsAreNoTwins(t *testing.T) {
+	page := "import type { Doc } from '../../types/doc';\nimport { snippet } from '../../lib/snippet';\n\nexport const doc: Doc = { code: snippet };\n"
+	host, folder := project(t, map[string]string{
+		"site/types/doc.ts":         "export interface Doc { code: string }\n",
+		"site/lib/snippet.ts":       "export const snippet = '';\n",
+		"site/docs/registry.ts":     "export const pages = import.meta.glob('./**/*.doc.ts');\n",
+		"site/docs/forms/a.doc.ts":  page,
+		"site/docs/layout/b.doc.ts": page,
+	})
+	facts := scan(t, host, folder)
+	if problems := facts.problems(reading(TwinRule)); len(problems) != 0 {
+		t.Fatalf("%d twins:\n%s", len(problems), said(problems))
+	}
+}
+
+func TestTheFoldersOneGlobLoadsCountOnceInAHub(t *testing.T) {
+	files := map[string]string{"site/docs/registry.ts": "export const pages = import.meta.glob('./**/*.doc.ts');\n"}
+	for _, group := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} {
+		files["site/docs/"+group+"/page.doc.ts"] = "export const doc = 1;\n"
+	}
+	host, folder := project(t, files)
+	if problems := scan(t, host, folder).problems(reading(HubRule)); len(problems) != 0 {
+		t.Fatalf("%d hubs:\n%s", len(problems), said(problems))
+	}
+}
+
+func TestThePartsAPackageGathersAreNoTwins(t *testing.T) {
+	part := "import { base } from '../../base/base';\nimport { style } from '../../styles/style';\nimport type { Kind } from '../../types/kind';\n\nexport const kind: Kind = base + style;\n"
+	host, folder := project(t, map[string]string{
+		"package.json":             `{"main": "./dist/index.js"}`,
+		"src/index.ts":             "export * from './parts/forms/field';\nexport * from './parts/menus/menu';\nexport const ready = true;\n",
+		"src/base/base.ts":         "export const base = 1;\n",
+		"src/styles/style.ts":      "export const style = 1;\n",
+		"src/types/kind.ts":        "export type Kind = number;\n",
+		"src/parts/forms/field.ts": part,
+		"src/parts/menus/menu.ts":  part,
+	})
+	if problems := scan(t, host, folder).problems(reading(TwinRule)); len(problems) != 0 {
+		t.Fatalf("%d twins:\n%s", len(problems), said(problems))
+	}
+}
+
+func TestATypeTestAndTheTypesOnlyItUsesAreNotPartOfTheStructure(t *testing.T) {
+	host, folder := project(t, map[string]string{
+		"src/lib/id.ts":          "export const id = 1;\n",
+		"src/page.ts":            "import { id } from './lib/id';\n\nexport const shown = id;\n",
+		"tests/types/row.ts":     "export interface Row { id: number }\n",
+		"tests/table.test-d.tsx": "import type { Row } from './types/row';\n\nexport const row: Row = { id: 1 };\n",
+	})
+	facts := scan(t, host, folder)
+	for _, each := range facts.Folders {
+		if each.Path == "tests" || each.Path == "tests/types" {
+			t.Fatalf("%s is part of the structure: a type test is a test", each.Path)
+		}
+	}
+}
+
 func TestAProjectsOwnWayInIsNoOrphan(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"web/vite.config.ts": "export default {};\n",
@@ -273,14 +424,14 @@ func TestATestAnywhereCoversItsFolder(t *testing.T) {
 
 func TestNearTwinsShareWhatTheyReachAndWhatReachesThem(t *testing.T) {
 	one := Folder{Path: "a", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y"}}
-	if !twins(one, Folder{Path: "b", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y"}}) {
+	if !twins(one, Folder{Path: "b", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y"}}, twinShare, twinEdges) {
 		t.Fatal("two folders with the same reach are no twins")
 	}
 	thin := Folder{Path: "d", Uses: []string{"p"}, UsedBy: []string{"x"}}
-	if twins(thin, Folder{Path: "e", Uses: []string{"p"}, UsedBy: []string{"x"}}) {
+	if twins(thin, Folder{Path: "e", Uses: []string{"p"}, UsedBy: []string{"x"}}, twinShare, twinEdges) {
 		t.Fatal("two leaves with one dependency and one user are twins")
 	}
-	if twins(one, Folder{Path: "c", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y", "z"}}) {
+	if twins(one, Folder{Path: "c", Uses: []string{"p", "q", "r"}, UsedBy: []string{"x", "y", "z"}}, twinShare, twinEdges) {
 		t.Fatal("folders reached by different folders are twins")
 	}
 }
@@ -347,8 +498,29 @@ func TestACircleIsAProblemWithWhatCouldBeDone(t *testing.T) {
 	if !strings.Contains(problems[0].Suggest, "let a not reach into b") {
 		t.Fatalf("the suggestion is %q", problems[0].Suggest)
 	}
-	if text := Keep(facts, nil, reading(CircleRule), time.Now()).Text(folder); !strings.Contains(text, "a and b use each other") || !strings.Contains(text, "Suggest:") {
+	if text := Keep(facts, Kept{Choices: reading(CircleRule)}, time.Now()).Text(Scope{Root: folder}); !strings.Contains(text, "a and b use each other") || !strings.Contains(text, "Suggest:") {
 		t.Fatalf("the report says:\n%s", text)
+	}
+}
+
+func TestAProjectCanChangeTheThresholdsItsAnalysesRead(t *testing.T) {
+	files := map[string]string{
+		"go.mod":       "module example.test\n\ngo 1.27\n",
+		"hub/hub.go":   "package hub\n\nimport (\n\t\"example.test/one\"\n\t\"example.test/two\"\n)\n\nvar _ = one.ID\nvar _ = two.ID\n",
+		"one/one.go":   "package one\n\ntype ID int\n",
+		"two/two.go":   "package two\n\ntype ID int\n",
+		"long/long.go": "package long\n\nfunc long(n int) int {\n\ttotal := 0\n\ttotal += n\n\ttotal += n\n\ttotal += n\n\ttotal += n\n\ttotal += n\n\treturn total\n}\n",
+	}
+	host, folder := project(t, files)
+	choices := reading(HubRule, LongRule)
+	choices.Thresholds = map[string]float64{hubFanOutLimit: 2, longFunctionLimit: 5}
+	facts := scanWith(t, host, folder, choices)
+	if len(facts.Functions) != 1 || facts.Functions[0].Name != "long" {
+		t.Fatalf("the scan kept %v", facts.Functions)
+	}
+	problems := facts.problems(choices)
+	if len(problems) != 2 || problems[0].ID != "hub:hub" || problems[1].ID != "long:long/long.go:long" {
+		t.Fatalf("problems:\n%s", said(problems))
 	}
 }
 
@@ -395,21 +567,23 @@ func TestTheDecisionsThePersonMadeAreKept(t *testing.T) {
 		"a/a.go": "package a\n\nimport \"example.test/b\"\n\nvar _ = b.One\n",
 		"b/b.go": "package b\n\nimport \"example.test/a\"\n\nvar _ = a.One\n",
 	})
-	store := Store{Host: host, Workspace: folder}
+	store := Store{Host: host, Workspace: folder, Folder: t.TempDir()}
 	facts := scan(t, host, folder)
 	choices := reading(CircleRule)
 	circle := facts.problems(choices)[0].ID
-	if err := store.Save(context.Background(), Keep(facts, map[string]Decision{circle: Agreed}, choices, time.Now())); err != nil {
+	before := Kept{Choices: choices, Decisions: map[string]Decision{circle: Accepted}, Reasons: map[string]string{circle: "not one of ours"}}
+	if err := store.Save(context.Background(), Keep(facts, before, time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	kept, found := store.Load(context.Background())
-	if !found || kept.Decisions[circle] != Agreed {
-		t.Fatalf("the project keeps %v", kept.Decisions)
+	if !found || kept.Decisions[circle] != Accepted || kept.Reasons[circle] != "not one of ours" {
+		t.Fatalf("the project keeps %v and %v", kept.Decisions, kept.Reasons)
 	}
 	if !kept.Choices.On(CircleRule) || kept.Choices.On(HubRule) {
 		t.Fatalf("the project reads %v", kept.Choices.Read())
 	}
-	if text := kept.Text(folder); !strings.Contains(text, "The person agreed to this.") {
+	// A problem decided on is counted, not listed: the decision was made.
+	if text := kept.Text(Scope{Root: folder}); !strings.Contains(text, "0 problems left, by the analyses the project reads; 1 accepted.") || strings.Contains(text, "ID: circle:") {
 		t.Fatalf("the report says:\n%s", text)
 	}
 
@@ -420,8 +594,52 @@ func TestTheDecisionsThePersonMadeAreKept(t *testing.T) {
 		"b/b.go": "package b\n\nvar _ = 0\n",
 	})
 	facts = scan(t, host, folder)
-	if kept := Keep(facts, map[string]Decision{circle: Agreed}, choices, time.Now()); len(kept.Decisions) != 0 {
+	if kept := Keep(facts, before, time.Now()); len(kept.Decisions) != 0 {
 		t.Fatalf("the decision of a problem that is gone is kept: %v", kept.Decisions)
+	}
+}
+
+func TestAnOlderDecisionIsReadAsAccepted(t *testing.T) {
+	host, folder := project(t, map[string]string{})
+	store := Store{Host: host, Workspace: folder, Folder: t.TempDir()}
+	if err := store.Save(context.Background(), Kept{Decisions: map[string]Decision{"circle:a+b": "agreed"}}); err != nil {
+		t.Fatal(err)
+	}
+	kept, found := store.Load(context.Background())
+	if !found || kept.Decisions["circle:a+b"] != Accepted {
+		t.Fatalf("the older decision reads as %v", kept.Decisions)
+	}
+}
+
+func TestAProblemBeyondTheReportCapIsStillFoundAndKept(t *testing.T) {
+	files := map[string]string{"go.mod": "module example.test\n\ngo 1.27\n", "main.go": "package main\n\nvar _ = 0\n"}
+	for index := 0; index < listedProblems+5; index++ {
+		files[fmt.Sprintf("part/%02d/a.go", index)] = "package part\n\nvar _ = 0\n"
+	}
+	host, folder := project(t, files)
+	choices := reading(OrphanRule)
+	facts := scan(t, host, folder)
+	listed := map[string]bool{}
+	for _, problem := range facts.problems(choices) {
+		listed[problem.ID] = true
+	}
+	unlisted := ""
+	for _, each := range facts.Folders {
+		if each.Path != "" && !listed["orphan:"+each.Path] {
+			unlisted = "orphan:" + each.Path
+			break
+		}
+	}
+	if unlisted == "" {
+		t.Fatal("the report lists every orphan: the test cannot tell one beyond its cap")
+	}
+	before := Kept{Choices: choices, Decisions: map[string]Decision{unlisted: Accepted}, Reasons: map[string]string{unlisted: "kept"}}
+	kept := Keep(facts, before, time.Now())
+	if kept.Decisions[unlisted] != Accepted || kept.Reasons[unlisted] != "kept" {
+		t.Fatalf("the decision beyond the cap is dropped: %v and %v", kept.Decisions, kept.Reasons)
+	}
+	if _, found := kept.FindProblem(unlisted); !found {
+		t.Fatalf("the problem %s is not found", unlisted)
 	}
 }
 
@@ -521,7 +739,7 @@ func TestAFunctionThatDecidesAlotIsAProblem(t *testing.T) {
 		"main.go": "package main\n\nfunc many(n int) int {\n\ttotal := 0\n" + body + "\treturn total\n}\n",
 	})
 	problems := scan(t, host, folder).problems(reading(ComplexityRule))
-	if len(problems) != 1 || !strings.Contains(problems[0].Said, "`many` in .") {
+	if len(problems) != 1 || !strings.Contains(problems[0].Said, "`many` in main.go:3") {
 		t.Fatalf("problems:\n%s", said(problems))
 	}
 }

@@ -153,7 +153,8 @@ var writeTool = Define(Spec[writeInput]{
 				return Failure(problem, "")
 			}
 			written := fmt.Sprintf("%s %s (%s).", verb, label, linesLabel(lineCount(input.Content)))
-			return Outcome{Display: diff, OK: true, Output: written + afterEdit(ctx, tc, path, []byte(input.Content))}
+			output := written + afterEdit(ctx, tc, path, []byte(input.Content)) + architectureNote(ctx, tc, path, before, input.Content)
+			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},
 	Description: "Writes a whole file: creates it, or replaces it after you read it. To change part of a file, use edit instead.",
@@ -213,7 +214,8 @@ var editTool = Define(Spec[editInput]{
 			if problem := saveFile(ctx, tc, path, []byte(edit.Text), info, label); problem != "" {
 				return Failure(problem, "")
 			}
-			return Outcome{Display: diff, OK: true, Output: editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text))}
+			output := editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text)) + architectureNote(ctx, tc, path, before, edit.Text)
+			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},
 	Description: "Replaces exact text in a file you read: oldString must appear once, unless replaceAll is set. Prefer it to write for changes.",

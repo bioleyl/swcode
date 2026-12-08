@@ -79,6 +79,31 @@ func TestHotspotsAreFilesThatChangeAndDecide(t *testing.T) {
 	}
 }
 
+func TestAFileMovedKeepsTheChangesItHadBefore(t *testing.T) {
+	body := "package work\n\nfunc busy(n int) int {\n"
+	for index := 0; index < hotspotPoints+1; index++ {
+		body += fmt.Sprintf("\tif n > %d { n++ }\n", index)
+	}
+	body += "\treturn n\n}\n"
+	host, folder := committedProject(t, map[string]string{
+		"go.mod":    "module example.test\n\ngo 1.27\n",
+		"work/a.go": body,
+	})
+	for index := 0; index < hotspotChanges-2; index++ {
+		commit(t, folder, "work/a.go", fmt.Sprintf("%s\n// change %d\n", body, index))
+	}
+	if err := os.MkdirAll(filepath.Join(folder, "work", "busy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, folder, "mv", "work/a.go", "work/busy/a.go")
+	git(t, folder, "commit", "-q", "-m", "move")
+	commit(t, folder, "work/busy/a.go", body+"\n// after the move\n")
+	problems := scan(t, host, folder).problems(reading(HotspotRule))
+	if len(problems) != 1 || problems[0].ID != "hotspot:work/busy/a.go" || !strings.Contains(problems[0].Said, "changed in 9 commits") {
+		t.Fatalf("problems:\n%s", said(problems))
+	}
+}
+
 func TestOneAuthorsChangesConcentrateKnowledge(t *testing.T) {
 	host, folder := committedProject(t, map[string]string{
 		"go.mod":    "module example.test\n\ngo 1.27\n",
@@ -114,7 +139,7 @@ func TestFunctionsThatHoldTheSameCodeAreClones(t *testing.T) {
 		"b/b.go": copied("b"),
 	})
 	problems := scan(t, host, folder).problems(reading(CloneRule))
-	if len(problems) != 1 || problems[0].ID != "clone:a/a.go:3" {
+	if len(problems) != 1 || problems[0].ID != "clone:a/a.go:a" {
 		t.Fatalf("problems:\n%s", said(problems))
 	}
 	if !strings.Contains(problems[0].Said, "the same") {

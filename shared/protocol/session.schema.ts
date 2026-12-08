@@ -33,6 +33,8 @@ export const TOOL_NAMES = [
   'notes',
   // Reads the project’s structure from its code and keeps it, with the decisions the person made of what could change.
   'architecture',
+  // Accepts one of the problems the architecture report found, with the reason, so it is not proposed again.
+  'acceptproblem',
   // Opens a todo on the project, and closes one of them: the project's Todo tab shows them.
   'todo',
   'closetodo',

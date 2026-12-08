@@ -302,16 +302,16 @@ export class HomePage extends ScElement {
         fixArchitectureProblem(project, problem);
       }
     });
-    panel.events.register('acceptProblem', (problemId) => void this.acceptProblem(problemId));
+    panel.events.register('acceptProblem', (accepted) => void this.acceptProblem(accepted));
   }
 
-  /** Keeps a problem of the chosen project's structure accepted, and shows it as it now stands. */
-  private async acceptProblem(problemId: string): Promise<void> {
+  /** Keeps a problem of the chosen project's structure accepted with its reason, and shows it as it now stands. */
+  private async acceptProblem({ id, reason }: { id: string; reason: string }): Promise<void> {
     const project = this.chosenProject();
     if (project === undefined) {
       return;
     }
-    const view = await decideArchitecture(project.id, problemId, 'agreed');
+    const view = await decideArchitecture(project.id, id, 'accepted', reason);
     if (view !== undefined) {
       this.showArchitecture(view);
     }

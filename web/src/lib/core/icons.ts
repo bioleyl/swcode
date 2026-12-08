@@ -29,6 +29,7 @@ import {
   Gamepad2,
   GitBranch,
   Globe,
+  HeartPulse,
   Image,
   Info,
   Keyboard,
@@ -128,6 +129,8 @@ const ICONS = {
   // The branch a session's workspace is on.
   'git-branch': GitBranch,
   globe: Globe,
+  // The code's health: the analyses of its structure and functions.
+  'heart-pulse': HeartPulse,
   image: Image,
   // Where a session's git and project stand, as the header's info button opens.
   info: Info,

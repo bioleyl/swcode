@@ -20,13 +20,13 @@ const historyChunk = 25
 // historyOf is what the project's git history says: the folders that change in the same commit, and each source file
 // with how often it changed and by how many people. A project that is no git repository, or one whose history cannot
 // be read, gives neither.
-func historyOf(ctx context.Context, host hosts.Host, workspace string, folders []Folder, files []File) ([]Pair, []File) {
+func historyOf(ctx context.Context, host hosts.Host, workspace string, folders []Folder, files []File, choices Choices) ([]Pair, []File) {
 	known := map[string]bool{}
 	for _, folder := range folders {
 		known[folder.Path] = true
 	}
 	read := readHistory(ctx, host, workspace, known)
-	return read.pairs(), withHistory(files, read.files)
+	return read.pairs(choices), withHistory(files, read.files)
 }
 
 // historyRead is what the git history gave: how often each folder pair changed together, and what each file's changes
@@ -35,15 +35,18 @@ type historyRead struct {
 	times map[string]int
 	seen  map[string]Pair
 	files map[string]fileHistory
+	// renamed is the name each file has now, by a name it had in the older commits still to read: a file moved keeps
+	// the changes it had before.
+	renamed map[string]string
 }
 
 // readHistory reads the project's git history a chunk at a time, the most recent commits first.
 func readHistory(ctx context.Context, host hosts.Host, workspace string, known map[string]bool) historyRead {
-	read := historyRead{times: map[string]int{}, seen: map[string]Pair{}, files: map[string]fileHistory{}}
+	read := historyRead{times: map[string]int{}, seen: map[string]Pair{}, files: map[string]fileHistory{}, renamed: map[string]string{}}
 	historyCtx, cancel := context.WithTimeout(ctx, historyTimeout)
 	defer cancel()
 	for skip := 0; skip < maxCommits; skip += historyChunk {
-		log := host.Run(historyCtx, fmt.Sprintf("git log --no-merges --relative --skip=%d -n %d --name-only --pretty=format:%%x01%%an", skip, historyChunk), hosts.CommandOptions{
+		log := host.Run(historyCtx, fmt.Sprintf("git log --no-merges --relative --skip=%d -n %d --name-status -M --pretty=format:%%x01%%an", skip, historyChunk), hosts.CommandOptions{
 			Cwd:     workspace,
 			Timeout: historyTimeout,
 		})
@@ -61,12 +64,13 @@ func readHistory(ctx context.Context, host hosts.Host, workspace string, known m
 func (h *historyRead) take(output, separator string, known map[string]bool) int {
 	commits := 0
 	for _, commit := range strings.Split(output, "\x01") {
-		author, changed := changedFiles(commit, separator)
+		author, changed, moves := changedFiles(commit, separator)
 		if author == "" && len(changed) == 0 {
 			continue
 		}
 		commits++
-		h.addCommit(author, changed, known)
+		h.addCommit(author, h.currentNames(changed), known)
+		h.addRenames(moves)
 	}
 	return commits
 }
@@ -90,10 +94,10 @@ func (h *historyRead) addCommit(author string, changed []string, known map[strin
 }
 
 // pairs are the folder pairs that changed together often enough to be a problem, the most often first.
-func (h historyRead) pairs() []Pair {
+func (h historyRead) pairs(choices Choices) []Pair {
 	found := []Pair{}
 	for key, counted := range h.times {
-		if counted < togetherTimes {
+		if counted < choices.limitCount(togetherTimesLimit) {
 			continue
 		}
 		pair := h.seen[key]
@@ -119,25 +123,59 @@ type fileHistory struct {
 	Authors map[string]int
 }
 
-// changedFiles are the files one commit changed, and the author who made it: the first line the git log wrote after
-// its separator names them.
-func changedFiles(commit, separator string) (string, []string) {
+// currentNames are the names the files one commit changed have now, through the renames of the newer commits.
+func (h *historyRead) currentNames(changed []string) []string {
+	current := make([]string, 0, len(changed))
+	for _, name := range changed {
+		if now, moved := h.renamed[name]; moved {
+			name = now
+		}
+		if !slices.Contains(current, name) {
+			current = append(current, name)
+		}
+	}
+	return current
+}
+
+// addRenames remembers what one commit moved: the older commits name the file by its old name.
+func (h *historyRead) addRenames(moves []rename) {
+	for _, move := range moves {
+		now := move.to
+		if later, moved := h.renamed[now]; moved {
+			now = later
+		}
+		h.renamed[move.from] = now
+	}
+}
+
+// rename is a file one commit moved, from its old name to its new one.
+type rename struct{ from, to string }
+
+// changedFiles are the files one commit changed, by the names it left them with, the author who made it (the first
+// line the git log wrote after its separator), and the files it moved. A line is a status, then one name, or the old
+// and the new for a rename or a copy (`R087\told\tnew`).
+func changedFiles(commit, separator string) (string, []string, []rename) {
 	lines := strings.Split(commit, "\n")
 	if len(lines) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	author := strings.TrimSpace(lines[0])
 	changed := []string{}
+	moves := []rename{}
 	seen := map[string]bool{}
 	for _, line := range lines[1:] {
-		name := slashes(strings.TrimSpace(line), separator)
+		fields := strings.Split(strings.TrimSpace(line), "\t")
+		name := slashes(fields[len(fields)-1], separator)
+		if len(fields) == 3 && strings.HasPrefix(fields[0], "R") {
+			moves = append(moves, rename{from: slashes(fields[1], separator), to: name})
+		}
 		if name == "" || seen[name] {
 			continue
 		}
 		seen[name] = true
 		changed = append(changed, name)
 	}
-	return author, changed
+	return author, changed, moves
 }
 
 // changedFolders are the project's folders one commit changed, the project's root left out: what is at the root changes

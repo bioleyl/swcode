@@ -90,6 +90,11 @@ type Context struct {
 	// AskPassword asks the person, under a call, the password one of its commands asked for, and waits: the words
 	// typed, and whether any were. Nil where there is no one to ask, which is how a subagent's commands run.
 	AskPassword func(ctx context.Context, callID, prompt string) (string, bool)
+	// Architecture is what this turn told the model of the project's architecture, where the project reads it: an
+	// edit's result then names the problems the edit brings, by the analyses the project reads. Nil where it does not.
+	Architecture *ArchitectureTurn
+	// ArchitectureFolder is the daemon's folder where projects' structures are kept; empty keeps none.
+	ArchitectureFolder string
 	// AfterEdit is the project's check after an edit: a command run in the workspace once a file was written,
 	// `{file}` standing for it; empty for none.
 	AfterEdit string

@@ -6,8 +6,8 @@ import { daemon } from './daemon';
 import { daemonState } from './daemon-status';
 
 import type {
+  ArchitectureAnswer,
   ArchitectureChoiceAsked,
-  ArchitectureDecision,
   ArchitectureProblem,
   ArchitectureView,
 } from '../../../shared/protocol/architecture.schema';
@@ -39,15 +39,21 @@ export async function readArchitecture(projectId: string, again = false): Promis
   return parsed.data;
 }
 
-/** Says what the person made of one problem the report found: the project keeps it from then on. */
+/**
+ * Says what the person made of one problem the report found: accepted with its reason, or undecided again. The
+ * project keeps it from then on.
+ */
 export async function decideArchitecture(
   projectId: string,
   problemId: string,
-  decision: ArchitectureDecision
+  decision: ArchitectureAnswer,
+  reason?: string
 ): Promise<ArchitectureView | undefined> {
   const query = new URLSearchParams({ [PROJECT_PARAM]: projectId });
   const parsed = ArchitectureViewSchema.safeParse(
-    await jsonOf(await request('POST', `${ENDPOINTS.architectureDecision}?${query}`, { decision, problemId }))
+    await jsonOf(
+      await request('POST', `${ENDPOINTS.architectureDecision}?${query}`, { decision, problemId, reason })
+    )
   );
   if (!parsed.success) {
     return undefined;
@@ -57,8 +63,9 @@ export async function decideArchitecture(
 }
 
 /**
- * Says which analyses the project reads, the order of the layers it declares, or the dependencies it forbids: the
- * report once it is chosen, without reading the code again, since an analysis reads what the project already keeps.
+ * Says which analyses the project reads, the order of the layers it declares, the dependencies it forbids, or the
+ * thresholds it changes: the report once it is chosen. Only a threshold reads the code again, since a few of them
+ * decide what a scan keeps.
  */
 export async function chooseArchitecture(
   projectId: string,
@@ -103,4 +110,4 @@ export function fixArchitectureProblem(project: Project, problem: ArchitecturePr
  * about it. The same words go to a session of its own and to the session that found it.
  */
 export const architectureFixPrompt = (problem: { said: string; suggest: string }): string =>
-  `Fix this in the project's structure: ${problem.said} What could be done about it: ${problem.suggest}`;
+  `Fix this code health problem: ${problem.said} What could be done about it: ${problem.suggest}`;

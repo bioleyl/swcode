@@ -23,7 +23,7 @@ export type ConfigTab = (typeof CONFIG_TABS)[number];
 
 /** How each of Config's tabs shows: a new one does not compile until it is here. */
 export const CONFIG_TAB_LABELS: Readonly<Record<ConfigTab, { label: string; icon: IconName }>> = {
-  architecture: { icon: 'network', label: 'Architecture' },
+  architecture: { icon: 'heart-pulse', label: 'Code health' },
   defaults: { icon: 'sliders-horizontal', label: 'Defaults' },
   notifications: { icon: 'bell', label: 'Notifications' },
   permissions: { icon: 'shield', label: 'Permissions' },
