@@ -12,6 +12,12 @@ on:
 permissions:
   contents: write
 
+# A tag moved after a failed release starts a second run while the first still waits for the release: both would
+# upload, and the release could keep one run's APK with the other's checksum. The newer run is the tag's.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-24.04
