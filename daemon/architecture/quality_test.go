@@ -147,37 +147,6 @@ func TestFunctionsThatHoldTheSameCodeAreClones(t *testing.T) {
 	}
 }
 
-func TestAStableFolderThatReachesIntoAnUnstableOneIsAProblem(t *testing.T) {
-	uses := func(name string, targets ...string) string {
-		body := "package " + name + "\n\nimport (\n"
-		for _, target := range targets {
-			body += fmt.Sprintf("\t%q\n", "example.test/"+target)
-		}
-		body += ")\n\nvar One = 1\n"
-		for _, target := range targets {
-			body += fmt.Sprintf("var _ = %s.One\n", pathBase(target))
-		}
-		return body
-	}
-	files := map[string]string{
-		"go.mod":           "module example.test\n\ngo 1.27\n",
-		"core/core.go":     uses("core", "volatile"),
-		"a/a.go":           uses("a", "core"),
-		"b/b.go":           uses("b", "core"),
-		"c/c.go":           uses("c", "core"),
-		"d/d.go":           uses("d", "core"),
-		"volatile/main.go": uses("volatile", "x1", "x2", "x3", "x4", "x5", "x6"),
-	}
-	for index := 1; index <= 6; index++ {
-		files[fmt.Sprintf("x%d/x.go", index)] = "package x" + fmt.Sprint(index) + "\n\nvar One = 1\n"
-	}
-	host, folder := project(t, files)
-	problems := scan(t, host, folder).problems(reading(StableRule))
-	if len(problems) != 1 || problems[0].ID != "stable:core->volatile" {
-		t.Fatalf("problems:\n%s", said(problems))
-	}
-}
-
 func TestAForbiddenDependencyIsAProblem(t *testing.T) {
 	host, folder := project(t, map[string]string{
 		"go.mod":         "module example.test\n\ngo 1.27\n",
@@ -200,4 +169,38 @@ func TestAForbiddenDependencyIsAProblem(t *testing.T) {
 func pathBase(folder string) string {
 	parts := strings.Split(folder, "/")
 	return parts[len(parts)-1]
+}
+
+func TestAnAnalysisCountsWhatItFindsWhetherTheProjectReadsItOrNotLeavingOutWhatWasAccepted(t *testing.T) {
+	body := "package work\n\nfunc busy(n int) int {\n"
+	for index := 0; index < hotspotPoints+1; index++ {
+		body += fmt.Sprintf("\tif n > %d { n++ }\n", index)
+	}
+	body += "\treturn n\n}\n"
+	host, folder := committedProject(t, map[string]string{
+		"go.mod":    "module example.test\n\ngo 1.27\n",
+		"work/a.go": body,
+	})
+	for index := 0; index < hotspotChanges-1; index++ {
+		commit(t, folder, "work/a.go", fmt.Sprintf("%s\n// change %d\n", body, index))
+	}
+	kept := Kept{Facts: scan(t, host, folder), Decisions: map[string]Decision{}, Choices: reading()}
+	if kept.Choices.On(HotspotRule) || kept.Found(HotspotRule) != 1 {
+		t.Fatalf("hotspots off found %d", kept.Found(HotspotRule))
+	}
+	kept.Accept("hotspot:work/a.go", "It is the parser.", ByPerson)
+	if found := kept.Found(HotspotRule); found != 0 {
+		t.Fatalf("an accepted hotspot still counts: %d", found)
+	}
+	if found := kept.Found("nothing"); found != 0 {
+		t.Fatalf("an unknown analysis found %d", found)
+	}
+}
+
+func TestEveryThresholdBelongsToAnAnalysis(t *testing.T) {
+	for _, limit := range limits {
+		if _, known := analyses[limit.Rule]; !known {
+			t.Fatalf("%s belongs to %q, which is no analysis", limit.ID, limit.Rule)
+		}
+	}
 }

@@ -764,19 +764,52 @@ func (v *ArchitectureProblem) Normalize() error {
 }
 
 type ArchitectureRule struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	On    bool   `json:"on"`
-	Said  string `json:"said"`
+	Found       int    `json:"found"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	On          bool   `json:"on"`
+	Recommended bool   `json:"recommended"`
+	Said        string `json:"said"`
+}
+
+func (v *ArchitectureRule) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureRule
+	p := plain{Found: 0, Recommended: false}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureRule(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureRule) Normalize() error {
+	return nil
 }
 
 type ArchitectureThreshold struct {
 	Default float64 `json:"default"`
 	ID      string  `json:"id"`
 	Label   string  `json:"label"`
+	Rule    string  `json:"rule"`
 	Said    string  `json:"said"`
 	Value   float64 `json:"value"`
 	Whole   bool    `json:"whole"`
+}
+
+func (v *ArchitectureThreshold) UnmarshalJSON(data []byte) error {
+	type plain ArchitectureThreshold
+	p := plain{Rule: ""}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ArchitectureThreshold(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ArchitectureThreshold) Normalize() error {
+	return nil
 }
 
 type ArchitectureView struct {
@@ -1172,6 +1205,7 @@ type Project struct {
 	AfterEdit        string            `json:"afterEdit,omitempty"`
 	Allowed          *ProjectAllowed   `json:"allowed,omitempty"`
 	ArchitectureOff  bool              `json:"architectureOff,omitempty"`
+	Color            ComputerColor     `json:"color,omitempty"`
 	CreatedAt        string            `json:"createdAt"`
 	Defaults         *SessionDefaults  `json:"defaults,omitempty"`
 	Host             HostRef           `json:"host"`
@@ -1179,6 +1213,7 @@ type Project struct {
 	Name             string            `json:"name"`
 	NotificationsOff bool              `json:"notificationsOff,omitempty"`
 	Path             string            `json:"path"`
+	Pinned           bool              `json:"pinned,omitempty"`
 	SandboxOff       bool              `json:"sandboxOff,omitempty"`
 	Schedules        []ProjectSchedule `json:"schedules,omitempty"`
 	SkillsOff        []string          `json:"skillsOff"`
@@ -1210,6 +1245,9 @@ func (v *Project) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *Project) Normalize() error {
+	if v.Color != "" && !v.Color.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "color", v.Color)
+	}
 	if len(v.Schedules) > 50 {
 		return fmt.Errorf("%s: at most 50", "schedules")
 	}
@@ -2958,6 +2996,10 @@ func (ClientMessageSetProjectArchitecture) isClientMessage() {}
 
 func (ClientMessageSetProjectNotifications) isClientMessage() {}
 
+func (ClientMessageSetProjectColor) isClientMessage() {}
+
+func (ClientMessageSetProjectPinned) isClientMessage() {}
+
 func (ClientMessageSetProjectSkill) isClientMessage() {}
 
 func (ClientMessageAddProjectSchedule) isClientMessage() {}
@@ -3273,6 +3315,18 @@ func (u *ClientMessage) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
+	case "\"setProjectColor\"":
+		var value ClientMessageSetProjectColor
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "\"setProjectPinned\"":
+		var value ClientMessageSetProjectPinned
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
 	case "\"setProjectSkill\"":
 		var value ClientMessageSetProjectSkill
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -3416,6 +3470,8 @@ type ClientMessageMapper[R any] interface {
 	SetProjectSandbox(ClientMessageSetProjectSandbox) R
 	SetProjectArchitecture(ClientMessageSetProjectArchitecture) R
 	SetProjectNotifications(ClientMessageSetProjectNotifications) R
+	SetProjectColor(ClientMessageSetProjectColor) R
+	SetProjectPinned(ClientMessageSetProjectPinned) R
 	SetProjectSkill(ClientMessageSetProjectSkill) R
 	AddProjectSchedule(ClientMessageAddProjectSchedule) R
 	SetProjectScheduleOn(ClientMessageSetProjectScheduleOn) R
@@ -3526,6 +3582,10 @@ func MapClientMessage[R any](u ClientMessage, m ClientMessageMapper[R]) R {
 		return m.SetProjectArchitecture(value)
 	case ClientMessageSetProjectNotifications:
 		return m.SetProjectNotifications(value)
+	case ClientMessageSetProjectColor:
+		return m.SetProjectColor(value)
+	case ClientMessageSetProjectPinned:
+		return m.SetProjectPinned(value)
 	case ClientMessageSetProjectSkill:
 		return m.SetProjectSkill(value)
 	case ClientMessageAddProjectSchedule:
@@ -4714,6 +4774,52 @@ func (v ClientMessageSetProjectNotifications) MarshalJSON() ([]byte, error) {
 	}{"setProjectNotifications", p})
 }
 
+type ClientMessageSetProjectColor struct {
+	Color     ComputerColor `json:"color,omitempty"`
+	ProjectID string        `json:"projectId"`
+}
+
+func (v ClientMessageSetProjectColor) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageSetProjectColor
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"setProjectColor", p})
+}
+
+func (v *ClientMessageSetProjectColor) UnmarshalJSON(data []byte) error {
+	type plain ClientMessageSetProjectColor
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ClientMessageSetProjectColor(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ClientMessageSetProjectColor) Normalize() error {
+	if v.Color != "" && !v.Color.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "color", v.Color)
+	}
+	return nil
+}
+
+type ClientMessageSetProjectPinned struct {
+	Pinned    bool   `json:"pinned"`
+	ProjectID string `json:"projectId"`
+}
+
+func (v ClientMessageSetProjectPinned) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageSetProjectPinned
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"setProjectPinned", p})
+}
+
 type ClientMessageSetProjectSkill struct {
 	Name      string `json:"name"`
 	On        bool   `json:"on"`
@@ -5090,6 +5196,8 @@ func (ServerMessageReviewChanges) isServerMessage() {}
 
 func (ServerMessageGitState) isServerMessage() {}
 
+func (ServerMessageArchitectureChanged) isServerMessage() {}
+
 func (ServerMessageChangesCommitted) isServerMessage() {}
 
 func (ServerMessagePresets) isServerMessage() {}
@@ -5243,6 +5351,12 @@ func (u *ServerMessage) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
+	case "\"architectureChanged\"":
+		var value ServerMessageArchitectureChanged
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
 	case "\"changesCommitted\"":
 		var value ServerMessageChangesCommitted
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -5308,6 +5422,7 @@ type ServerMessageMapper[R any] interface {
 	CheckpointDiff(ServerMessageCheckpointDiff) R
 	ReviewChanges(ServerMessageReviewChanges) R
 	GitState(ServerMessageGitState) R
+	ArchitectureChanged(ServerMessageArchitectureChanged) R
 	ChangesCommitted(ServerMessageChangesCommitted) R
 	Presets(ServerMessagePresets) R
 	Hosts(ServerMessageHosts) R
@@ -5361,6 +5476,8 @@ func MapServerMessage[R any](u ServerMessage, m ServerMessageMapper[R]) R {
 		return m.ReviewChanges(value)
 	case ServerMessageGitState:
 		return m.GitState(value)
+	case ServerMessageArchitectureChanged:
+		return m.ArchitectureChanged(value)
 	case ServerMessageChangesCommitted:
 		return m.ChangesCommitted(value)
 	case ServerMessagePresets:
@@ -5897,6 +6014,19 @@ func (v ServerMessageGitState) MarshalJSON() ([]byte, error) {
 		Key string `json:"type"`
 		plain
 	}{"gitState", p})
+}
+
+type ServerMessageArchitectureChanged struct {
+	ProjectID string `json:"projectId"`
+}
+
+func (v ServerMessageArchitectureChanged) MarshalJSON() ([]byte, error) {
+	type plain ServerMessageArchitectureChanged
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"architectureChanged", p})
 }
 
 type ServerMessageChangesCommitted struct {

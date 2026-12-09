@@ -2,7 +2,6 @@ package architecture
 
 import (
 	"path"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -17,22 +16,6 @@ func expandGlobs(own string, imports []string, scanned map[string]string) []stri
 			continue
 		}
 		expanded = append(expanded, globMatches(own, spec, scanned)...)
-	}
-	return expanded
-}
-
-// withGlobsLoaded are a source file's imports with its globs expanded; the folders a glob loads from remember the
-// folder that loads them.
-func (s *scanState) withGlobsLoaded(own string, imports []string) []string {
-	expanded := expandGlobs(own, imports, s.scanned)
-	for _, spec := range expanded {
-		if slices.Contains(imports, spec) {
-			continue
-		}
-		// A match is a file of the scan, its extension written: its folder is where its path says.
-		if loaded := dirOf(joinIn(own, spec)); loaded != own {
-			s.loadedBy[loaded] = own
-		}
 	}
 	return expanded
 }

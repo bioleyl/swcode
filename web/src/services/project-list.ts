@@ -3,6 +3,7 @@ import { Bus } from '@jadis/core';
 import { sameHost } from '../lib/host-key';
 import { daemon, daemonBus } from './daemon';
 
+import type { ComputerColor } from '../../../shared/protocol/desktop.schema';
 import type { AllowedRule, HostRef, Project } from '../../../shared/protocol/project.schema';
 
 // The list lives as long as the page: its bus listener never needs to stop.
@@ -57,3 +58,11 @@ export const removeProjectAllowed = (projectId: string, rule: AllowedRule, name:
  */
 export const setProjectTrust = (projectId: string, trusted: boolean): void =>
   daemon.send({ projectId, trusted, type: 'setProjectTrust' });
+
+/** The colour of the project's mark; none gives back the one picked from its id. The daemon sends the list back. */
+export const setProjectColor = (projectId: string, color: ComputerColor | undefined): void =>
+  daemon.send({ projectId, type: 'setProjectColor', ...(color === undefined ? {} : { color }) });
+
+/** Keeps the project at the top of the nav, however long it has been quiet, or lets it go. */
+export const setProjectPinned = (projectId: string, pinned: boolean): void =>
+  daemon.send({ pinned, projectId, type: 'setProjectPinned' });

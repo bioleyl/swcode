@@ -23,7 +23,7 @@ import {
   MAX_WORKFLOW_STEP_NAME,
 } from '../../../../shared/protocol/workflow.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
-import { draftOf, emptyWorkflow, flowOf, graphProblem, RUN_STATUS } from '../../lib/workflow-view';
+import { draftOf, emptyWorkflow, flowOf, graphProblem, RUN_STATUS, stepProblemOf } from '../../lib/workflow-view';
 import { daemonBus } from '../../services/daemon';
 import {
   hrefOf,
@@ -61,15 +61,14 @@ const APP_NAME = 'swcode';
 const GLOBAL = '';
 const NEW_STEP_PROMPT = 'Do this step’s work.';
 const STEP_NAME = 'Step';
-const SELECT_A_STEP = 'Select a step to change what it is and what it does.';
+const SELECT_A_STEP = 'Select a step on the canvas to change what it does.';
+const CANVAS_HINT = 'Drag a step to move it; draw an edge from an output to the step it leads to.';
+const OUTPUTS_HINT = 'The ways this step can go on, each with when it takes it. With none, it has one way on.';
 const UNSAVED = 'This workflow is not saved yet.';
-const NO_WORKFLOWS =
-  'No workflow yet. Write one here, or ask an agent for a team: it proposes one, which its person confirms.';
-const NO_RUNS = 'No run yet. Choose a workflow in the composer when you start a session.';
+const NO_WORKFLOWS = 'Write one here, or ask an agent for a team: it proposes one, and you confirm it.';
+const NO_RUNS = 'Choose a workflow in the composer when you start a session.';
 const NEW_HINT =
   'Teams of sessions, global or a project’s. A session picks one with its first message; each step runs in a session of its own, handed the previous step’s report.';
-const STEPS_HINT =
-  'Start feeds the brief to the step after it; End finishes the run. Drag a step to move it; the + under a step adds the next one. A step’s outputs let it go several ways, each with when it is taken; draw an edge from an output to its next step.';
 const REMOVED = 'The workflow is removed. Its runs stay as history.';
 // How long a page waits for the workflow its address names to come with the list.
 const PENDING_WORKFLOW_MS = 1500;
@@ -98,8 +97,10 @@ export class WorkflowsPage extends ScElement {
   private _savedId = '';
 
   private readonly _refs = this.useRefs((ref) => ({
+    about: ref('.about'),
     addExit: ref<JlButton>('.add-exit'),
     addStep: ref<JlButton>('.add-step'),
+    backToWorkflow: ref<JlButton>('.back-to-workflow'),
     confirm: ref<JlButton>('.confirm'),
     description: ref<JlInput>('.description'),
     draftBadge: ref<JlBadge>('.draft-badge'),
@@ -109,6 +110,7 @@ export class WorkflowsPage extends ScElement {
     exits: ref('.exits'),
     feedback: ref(JlAlert),
     flow: ref(JlFlow),
+    inspector: ref<JlCard>('.inspector'),
     list: ref('.list-view'),
     name: ref<JlInput>('.name'),
     newWorkflow: ref<JlButton>('.new-workflow'),
@@ -117,11 +119,7 @@ export class WorkflowsPage extends ScElement {
     remove: ref<JlButton>('.remove'),
     runs: ref('.runs'),
     save: ref<JlButton>('.save'),
-    stepApply: ref<JlButton>('.step-apply'),
-    stepCard: ref<JlCard>('.step-card'),
-    stepEmpty: ref('.step-empty'),
     stepFields: ref('.step-fields'),
-    stepFooter: ref('.step-footer'),
     stepName: ref<JlInput>('.step-name'),
     stepPreset: ref<JlSelect>('.step-preset'),
     stepPrompt: ref<JlTextarea>('.step-prompt'),
@@ -133,7 +131,7 @@ export class WorkflowsPage extends ScElement {
 
   templateHtml(): Node {
     return (
-      <JlPage appName={APP_NAME} width="full">
+      <JlPage appName={APP_NAME} width="full" heading="Workflows" description={NEW_HINT}>
         <JlBadge class="draft-badge" slot="meta" tone="warn" label="Draft" hidden />
         <JlButton
           class="new-workflow"
@@ -143,13 +141,12 @@ export class WorkflowsPage extends ScElement {
           label="New workflow"
           href={hrefOf(workflowPath(NEW_WORKFLOW))}
         />
+        <JlButton class="remove" slot="actions" variant="ghost" icon="trash" label="Remove" hidden />
         <JlButton class="confirm" slot="actions" label="Confirm" hidden />
         <JlButton class="save" slot="actions" variant="primary" label="Save" hidden />
-        <JlButton class="remove" slot="actions" variant="ghost" icon="trash" label="Remove" hidden />
         <JlAlert hidden />
         <div class="list-view">
-          <section>
-            <h2>Workflows</h2>
+          <section aria-label="Workflows">
             <div class="workflows" />
             <JlEmpty
               class="empty-workflows"
@@ -165,64 +162,87 @@ export class WorkflowsPage extends ScElement {
           </section>
         </div>
         <div class="editor-view" hidden>
-          <section class="about">
-            <JlField label="Name">
-              <JlInput class="name" autocomplete="off" maxlength={String(MAX_WORKFLOW_NAME)} />
-            </JlField>
-            <JlField label="Description">
-              <JlTextarea class="description" rows={2} maxlength={String(MAX_WORKFLOW_DESCRIPTION)} />
-            </JlField>
-            <JlField label="Offered in" hint="Every project, or the one it works in.">
-              <JlSelect class="project" />
-            </JlField>
-          </section>
-          <div class="editor-grid">
-            <JlCard class="flow-card" heading="Steps" description={STEPS_HINT}>
-              <div class="flow">
-                <JlFlow label="The steps of the workflow" />
-              </div>
+          <div class="canvas">
+            <div class="toolbar">
               <JlButton class="add-step" icon="plus" label="New step" size="sm" />
-            </JlCard>
-            <JlCard class="step-card" heading="Step" hidden>
-              <div class="step-fields">
-                <JlField label="Name">
-                  <JlInput class="step-name" autocomplete="off" maxlength={String(MAX_WORKFLOW_STEP_NAME)} />
-                </JlField>
-                <JlField
-                  label="Role"
-                  hint="Who this step is, and how it works. Given to its session before its task.">
-                  <JlTextarea class="step-role" rows={4} maxlength={String(MAX_WORKFLOW_ROLE)} />
-                </JlField>
-                <JlField
-                  label="Task"
-                  hint="What it has to do. The person’s brief and the previous step’s handoff come with it; the outputs say when it takes each way on.">
-                  <JlTextarea class="step-prompt" rows={4} maxlength={String(MAX_WORKFLOW_PROMPT)} />
-                </JlField>
-                <JlField
-                  label="Preset"
-                  hint="The models its session works with; the project’s when left as it is.">
-                  <JlSelect class="step-preset" />
-                </JlField>
-                <div class="outputs">
-                  <div class="outputs-head">
-                    <span class="outputs-title">Outputs</span>
-                    <JlButton class="add-exit" icon="plus" label="Add output" size="sm" />
-                  </div>
-                  <p class="outputs-hint">
-                    Each output is a way this step can go on, and when it takes it. Draw an edge from the output to
-                    the step it goes to.
-                  </p>
-                  <div class="exits" />
-                </div>
-              </div>
-              <p class="step-special" hidden />
-              <div class="row step-footer">
-                <JlButton class="step-remove" variant="ghost" icon="trash" label="Remove the step" />
-                <JlButton class="step-apply" variant="primary" label="Save the step" />
-              </div>
-            </JlCard>
-            <p class="step-empty">{SELECT_A_STEP}</p>
+              <span class="hint">{CANVAS_HINT}</span>
+            </div>
+            <div class="flow">
+              <JlFlow label="The steps of the workflow" />
+            </div>
           </div>
+          <JlCard class="inspector" heading="Workflow">
+            <JlButton
+              class="back-to-workflow"
+              slot="actions"
+              variant="ghost"
+              size="sm"
+              icon="chevron-left"
+              label="Workflow"
+              hint="Back to the workflow's details"
+              hidden
+            />
+            <div class="about">
+              <JlField label="Name">
+                <JlInput class="name" autocomplete="off" maxlength={String(MAX_WORKFLOW_NAME)} />
+              </JlField>
+              <JlField label="Description" hint="What the team is for, as the composer lists it.">
+                <JlTextarea
+                  class="description"
+                  rows={3}
+                  autosize
+                  max-rows={8}
+                  maxlength={String(MAX_WORKFLOW_DESCRIPTION)}
+                />
+              </JlField>
+              <JlField label="Offered in" hint="Every project, or the one it works in.">
+                <JlSelect class="project" />
+              </JlField>
+              <p class="pick-hint">{SELECT_A_STEP}</p>
+            </div>
+            <div class="step-fields" hidden>
+              <JlField label="Name">
+                <JlInput class="step-name" autocomplete="off" maxlength={String(MAX_WORKFLOW_STEP_NAME)} />
+              </JlField>
+              <JlField
+                label="Role"
+                hint="Who this step is, and how it works. Given to its session before its task.">
+                <JlTextarea
+                  class="step-role"
+                  rows={3}
+                  autosize
+                  max-rows={10}
+                  maxlength={String(MAX_WORKFLOW_ROLE)}
+                />
+              </JlField>
+              <JlField
+                label="Task"
+                hint="What it has to do. The person’s brief and the previous step’s handoff come with it.">
+                <JlTextarea
+                  class="step-prompt"
+                  rows={4}
+                  autosize
+                  max-rows={12}
+                  maxlength={String(MAX_WORKFLOW_PROMPT)}
+                />
+              </JlField>
+              <JlField label="Preset" hint="The models its session works with; the project’s when left as it is.">
+                <JlSelect class="step-preset" />
+              </JlField>
+              <div class="outputs">
+                <div class="outputs-head">
+                  <h3>Outputs</h3>
+                  <JlButton class="add-exit" variant="ghost" icon="plus" label="Add output" size="sm" />
+                </div>
+                <p class="outputs-hint">{OUTPUTS_HINT}</p>
+                <div class="exits" />
+              </div>
+              <div class="step-footer">
+                <JlButton class="step-remove" variant="ghost" icon="trash" label="Remove the step" />
+              </div>
+            </div>
+            <p class="step-special" hidden />
+          </JlCard>
         </div>
       </JlPage>
     );
@@ -248,7 +268,17 @@ export class WorkflowsPage extends ScElement {
     this._refs.confirm.events.register('press', () => this.confirm());
     this._refs.remove.events.register('press', () => void this.removeWorkflow());
     this._refs.addStep.events.register('press', () => this.addStep());
-    this._refs.stepApply.events.register('press', () => this.applyStep());
+    this._refs.backToWorkflow.events.register('press', () => {
+      this._refs.flow.selected.set('');
+      this.selectStep('');
+    });
+    this._refs.stepName.events.register('change', () => this.takeStepForm());
+    this._refs.stepRole.events.register('change', () => this.takeStepForm());
+    this._refs.stepPrompt.events.register('change', () => this.takeStepForm());
+    this._refs.stepPreset.events.register('change', () => this.takeStepForm());
+    this._refs.stepName.events.register('input', (name: string) => {
+      this._refs.inspector.heading.set(name.trim() || STEP_NAME);
+    });
     this._refs.addExit.events.register('press', () => this.addExit());
     this._refs.stepRemove.events.register('press', () => this.removeStep());
     this._refs.name.events.register('change', () => {
@@ -410,9 +440,12 @@ export class WorkflowsPage extends ScElement {
     return `${scope} · ${steps} step${steps === 1 ? '' : 's'}`;
   }
 
-  private setGraph(): void {
+  /** Draws the draft on the canvas; `fit` frames it again, which a change typed in the form does not. */
+  private setGraph(fit = true): void {
     this._refs.flow.graph.set(flowOf(this._draft.steps, this._draft.edges));
-    this._refs.flow.fit();
+    if (fit) {
+      this._refs.flow.fit();
+    }
     if (this._selected !== '') {
       this._refs.flow.selected.set(this._selected);
     }
@@ -496,6 +529,7 @@ export class WorkflowsPage extends ScElement {
   }
 
   private selectStep(stepId: string): void {
+    this.takeStepForm();
     this._selected = stepId;
     this.fillStepForm();
   }
@@ -508,28 +542,29 @@ export class WorkflowsPage extends ScElement {
     this._refs.stepPreset.options.set(options);
   }
 
+  /** The inspector: the workflow's details when no step is selected, else what the step is and does. */
   private fillStepForm(): void {
     const step = this._draft.steps.find((each) => each.id === this._selected);
-    this._refs.stepCard.hidden = step === undefined;
-    this._refs.stepEmpty.hidden = step !== undefined;
+    const kind = step?.kind;
     this._exitRows.clear();
     this._refs.exits.replaceChildren();
-    if (!step) {
+    this._refs.about.hidden = step !== undefined;
+    this._refs.backToWorkflow.hidden = step === undefined;
+    this._refs.stepFields.hidden = kind !== 'step';
+    this._refs.stepSpecial.hidden = kind === undefined || kind === 'step';
+    if (step === undefined) {
+      this._refs.inspector.heading.set('Workflow');
       return;
     }
-    const special = step.kind !== 'step';
-    this._refs.stepFields.hidden = special;
-    this._refs.stepSpecial.hidden = !special;
-    this._refs.stepFooter.hidden = special;
-    this._refs.stepCard.heading.set(step.kind === 'start' ? 'Start' : step.kind === 'end' ? 'End' : 'Step');
-    if (special) {
+    if (step.kind !== 'step') {
+      this._refs.inspector.heading.set(step.kind === 'start' ? 'Start' : 'End');
       this._refs.stepSpecial.textContent =
         step.kind === 'start'
           ? 'The brief you send starts here and goes to the step this leads to.'
           : 'When a step’s output leads here, the run is finished.';
       return;
     }
-    this._refs.stepSpecial.textContent = '';
+    this._refs.inspector.heading.set(step.name || STEP_NAME);
     this._refs.stepName.value.set(step.name);
     this._refs.stepRole.value.set(step.role);
     this._refs.stepPrompt.value.set(step.prompt);
@@ -546,7 +581,9 @@ export class WorkflowsPage extends ScElement {
     label.className = 'exit-label';
     const labelField = createElement(JlField, { props: { label: 'Output' } });
     labelField.append(label);
-    const when = createElement(JlTextarea, { props: { rows: 2, value: exit.when } });
+    const when = createElement(JlTextarea, { props: { autosize: true, maxRows: 6, rows: 2, value: exit.when } });
+    label.events.register('change', () => this.takeStepForm());
+    when.events.register('change', () => this.takeStepForm());
     when.className = 'exit-when';
     const whenField = createElement(JlField, { props: { label: 'Take it when' } });
     whenField.append(when);
@@ -562,6 +599,7 @@ export class WorkflowsPage extends ScElement {
 
   /** A new output of the step selected; the edge it had with no output, if one, leaves by it. */
   private addExit(): void {
+    this.takeStepForm();
     const step = this._draft.steps.find((each) => each.id === this._selected);
     if (step?.kind !== 'step') {
       return;
@@ -586,6 +624,7 @@ export class WorkflowsPage extends ScElement {
   }
 
   private removeExit(exitId: string): void {
+    this.takeStepForm();
     const step = this._draft.steps.find((each) => each.id === this._selected);
     if (!step) {
       return;
@@ -600,65 +639,54 @@ export class WorkflowsPage extends ScElement {
     this.renderDraftState();
   }
 
-  /** Takes the step form into the draft; the problem when it cannot, empty when it did. */
-  private applySelectedStep(): string {
+  /** Takes the step form into the draft as it is typed: what is missing is said when the workflow is saved. */
+  private takeStepForm(): void {
     const step = this._draft.steps.find((each) => each.id === this._selected);
     if (step?.kind !== 'step') {
-      return '';
-    }
-    const name = this._refs.stepName.value.get().trim();
-    const prompt = this._refs.stepPrompt.value.get().trim();
-    if (name === '') {
-      return 'A step needs a name.';
-    }
-    if (prompt === '') {
-      return 'A step needs what it has to do.';
+      return;
     }
     const preset = this._refs.stepPreset.value.get();
-    const role = this._refs.stepRole.value.get().trim();
     const exits = step.exits.map((exit) => {
       const row = this._exitRows.get(exit.id);
       return row === undefined
         ? exit
         : { ...exit, label: row.label.value.get().trim(), when: row.when.value.get().trim() };
     });
-    if (exits.some((exit) => exit.label === '' || exit.when === '')) {
-      return 'Each output needs a name and when it is taken.';
+    const taken: WorkflowStep = {
+      ...step,
+      exits,
+      name: this._refs.stepName.value.get().trim(),
+      prompt: this._refs.stepPrompt.value.get().trim(),
+      role: this._refs.stepRole.value.get().trim(),
+      ...(preset === '' ? { preset: undefined } : { preset }),
+    };
+    if (JSON.stringify(taken) === JSON.stringify(step)) {
+      return;
     }
-    if (
-      name === step.name
-      && prompt === step.prompt
-      && role === step.role
-      && preset === (step.preset ?? '')
-      && JSON.stringify(exits) === JSON.stringify(step.exits)
-    ) {
-      return '';
-    }
-    this._draft.steps = this._draft.steps.map((each) =>
-      each.id === step.id
-        ? {
-            ...each,
-            exits,
-            name,
-            prompt,
-            role,
-            ...(preset === '' ? { preset: undefined } : { preset }),
-          }
-        : each
-    );
+    this._draft.steps = this._draft.steps.map((each) => (each.id === step.id ? taken : each));
     this._dirty = true;
+    this.setGraph(false);
+  }
+
+  /** The first step that cannot run as written, selected so its form shows; the problem, empty when none. */
+  private stepProblem(): string {
+    for (const step of this._draft.steps) {
+      const problem = stepProblemOf(step);
+      if (problem !== '') {
+        this.showStep(step.id);
+        return problem;
+      }
+    }
     return '';
   }
 
-  private applyStep(): void {
-    const problem = this.applySelectedStep();
-    if (problem !== '') {
-      this.say(problem, 'danger');
+  private showStep(stepId: string): void {
+    if (this._selected === stepId) {
       return;
     }
-    this.say('', 'info');
-    this.setGraph();
-    this.renderDraftState();
+    this._selected = stepId;
+    this._refs.flow.selected.set(stepId);
+    this.fillStepForm();
   }
 
   /** A step after the one selected, or in the middle of the canvas when none is: Start and End stay in place. */
@@ -717,12 +745,13 @@ export class WorkflowsPage extends ScElement {
   }
 
   private addStepAt(position: { x: number; y: number }): WorkflowStep {
+    this.takeStepForm();
     const id = `step-${crypto.randomUUID()}`;
     const step: WorkflowStep = {
       exits: [],
       id,
       kind: 'step',
-      name: `${STEP_NAME} ${this._draft.steps.length + 1}`,
+      name: `${STEP_NAME} ${this._draft.steps.filter((each) => each.kind === 'step').length + 1}`,
       position,
       prompt: NEW_STEP_PROMPT,
       role: '',
@@ -762,12 +791,12 @@ export class WorkflowsPage extends ScElement {
   }
 
   private save(): void {
-    const stepProblem = this.applySelectedStep();
+    this.takeStepForm();
+    const stepProblem = this.stepProblem();
     if (stepProblem !== '') {
       this.say(stepProblem, 'danger');
       return;
     }
-    this.setGraph();
     const draft = this.draftFromForm();
     if (draft.name === '') {
       this.say('The workflow needs a name.', 'danger');
@@ -800,11 +829,7 @@ export class WorkflowsPage extends ScElement {
   }
 
   private confirm(): void {
-    const stepProblem = this.applySelectedStep();
-    if (stepProblem !== '') {
-      this.say(stepProblem, 'danger');
-      return;
-    }
+    this.takeStepForm();
     if (this._editingId === '') {
       this.say(UNSAVED, 'danger');
       return;

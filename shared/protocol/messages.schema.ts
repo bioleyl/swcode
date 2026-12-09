@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { SessionDefaultsSchema } from './choices.schema.js';
+import { ComputerColorSchema } from './desktop.schema.js';
 import { PresetChoicesSchema, PresetStatusSchema, SourceStatusSchema } from './models.schema.js';
 import { MAX_PICTURES, PictureUploadSchema } from './picture.schema.js';
 import {
@@ -284,6 +285,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ on: z.boolean(), projectId: z.string(), type: z.literal('setProjectArchitecture') }),
   // Whether the project's sessions tell the person on the device that shows them: the device's own setting decides.
   z.object({ on: z.boolean(), projectId: z.string(), type: z.literal('setProjectNotifications') }),
+  // The colour of the project's mark; none gives back the one picked from its id.
+  z.object({ color: ComputerColorSchema.optional(), projectId: z.string(), type: z.literal('setProjectColor') }),
+  // Whether the project stays among the pinned ones at the top of the nav.
+  z.object({ pinned: z.boolean(), projectId: z.string(), type: z.literal('setProjectPinned') }),
   // Turns one of the skills the project's sessions find on or off for them, from their next turn on.
   z.object({
     name: z.string().min(1),
@@ -452,6 +457,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     sessionId: z.string(),
     type: z.literal('gitState'),
   }),
+  // A project kept its structure anew (a turn's end, the agent's codehealth or acceptproblem, a decision): the pages
+  // showing it read what it keeps now.
+  z.object({ projectId: z.string(), type: z.literal('architectureChanged') }),
   // A commit of the session's workspace was made, or git refused it and said why.
   z.object({ problem: z.string().optional(), sessionId: z.string(), type: z.literal('changesCommitted') }),
   // The presets a session can work with: at connection, and again when they change.

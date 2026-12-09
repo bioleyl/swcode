@@ -318,8 +318,9 @@ func New(settings config.Config, options Options) (*App, error) {
 			project, _ := app.Projects.Find(path, host)
 			return project.ArchitectureOff
 		},
-		SandboxHidden: []string{realFolder(settings.DataDir)},
-		Skills:        catalog.New(logError), SkillsOff: func(path string, host protocol.HostRef) []string {
+		ArchitectureSaved: app.architectureSaved,
+		SandboxHidden:     []string{realFolder(settings.DataDir)},
+		Skills:            catalog.New(logError), SkillsOff: func(path string, host protocol.HostRef) []string {
 			project, _ := app.Projects.Find(path, host)
 			return project.SkillsOff
 		},

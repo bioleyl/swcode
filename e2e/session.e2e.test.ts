@@ -426,7 +426,7 @@ describe('subagents', () => {
     const running = page.locator('session-page sc-tool-row[state="running"]');
     expect(await running.count()).toBe(2);
     expect(await page.locator('session-page sc-tool-row[open]').count()).toBe(0);
-    await openPanelPart(page, 'agents-section');
+    await openPanelPart(page, 'activity');
     await page.locator('sc-side-panel').getByText('Find the tools').waitFor();
     expect(await page.locator('session-page sc-composer .stop').isVisible()).toBe(true);
 
@@ -442,7 +442,9 @@ describe('subagents', () => {
     await page.getByText('Report of “Find the store”, given to the agent').waitFor();
     expect(JSON.stringify(rig.llama.requests.at(-1))).toContain('src/tools.ts lists them.');
 
-    // A row opens the subagent's details: the whole task it was given, its state, and every call it made.
+    // A row opens the subagent's details: the whole task it was given, its state, and every call it made. The turn
+    // ended, so the panel closed by itself: it is opened again.
+    await openPanelPart(page, 'activity');
     await page.locator('sc-side-panel .agent').filter({ hasText: 'Find the tools' }).click();
     const details = page.locator('sc-side-panel sc-agent-details');
     await details.getByText('TASK-B: where?').waitFor();
@@ -541,7 +543,7 @@ describe('pins', () => {
     // The pin lists the message's first words beside the session.
     const pin = page.locator('sc-side-panel .pin');
     await expect.poll(() => pin.count()).toBe(1);
-    await openPanelPart(page, 'pins-section');
+    await openPanelPart(page, 'pins');
     const open = pin.getByRole('button', { name: 'Pin this one' });
     await open.waitFor();
     expect(await message.getAttribute('pinned')).not.toBeNull();
@@ -595,7 +597,7 @@ describe('pins', () => {
     await conversation.locator('.items sc-tool-row').first().waitFor();
     expect(await conversation.locator('.items sc-message[author="user"]').count()).toBe(0);
 
-    await openPanelPart(page, 'pins-section');
+    await openPanelPart(page, 'pins');
     await page.locator('sc-side-panel .pin').getByRole('button', { name: 'Pin this one' }).click();
     const pinned = conversation.locator('.items').getByText('Pin this one', { exact: true });
     await pinned.waitFor();

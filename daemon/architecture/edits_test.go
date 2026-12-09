@@ -1,7 +1,6 @@
 package architecture
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -34,16 +33,18 @@ func TestAnEditThatPushesAFunctionPastAThresholdBringsAProblem(t *testing.T) {
 	}
 }
 
-func TestAnEditThatMakesACircleBringsAProblem(t *testing.T) {
+func TestAnEditThatMakesAForbiddenImportBringsAProblem(t *testing.T) {
 	files := map[string]string{
 		"go.mod":     "module example.test\n\ngo 1.27\n",
-		"web/web.go": "package web\n\nimport \"example.test/store\"\n\nvar _ = store.ID(0)\n",
+		"web/web.go": "package web\n\nimport \"example.test/store\"\n\nvar X = store.ID(0)\n",
 		"store/s.go": "package store\n\ntype ID int\n",
 	}
-	kept := keptOf(t, files, reading(CircleRule))
+	choices := reading(ForbiddenRule)
+	choices.Forbidden = []string{"store -> web"}
+	kept := keptOf(t, files, choices)
 	after := "package store\n\nimport \"example.test/web\"\n\ntype ID int\n\nvar _ = web.X\n"
 	problems := kept.EditProblems("store/s.go", files["store/s.go"], after).Brought
-	if len(problems) != 1 || problems[0].Rule != CircleRule {
+	if len(problems) != 1 || problems[0].ID != "forbidden:store->web" {
 		t.Fatalf("problems:\n%s", said(problems))
 	}
 	// A problem the person accepted is not named again, whatever edit brings it.
@@ -142,65 +143,11 @@ func TestAClassAnAndroidManifestNamesIsAWayIn(t *testing.T) {
 		"app/src/main/AndroidManifest.xml":                `<manifest><application><activity android:name=".MainActivity" /></application></manifest>`,
 		"app/src/main/java/com/example/MainActivity.java": "package com.example;\n\npublic class MainActivity {}\n",
 		"app/src/main/java/com/example/Unused/Thing.java": "package com.example.Unused;\n\npublic class Thing {}\n",
-		"app/src/main/java/com/example/Unused/Other.java": "package com.example.Unused;\n\npublic class Other {}\n",
 	}
 	host, folder := project(t, files)
-	problems := scan(t, host, folder).problems(reading(OrphanRule))
-	if len(problems) != 1 || problems[0].ID != "orphan:app/src/main/java/com/example/Unused" {
-		t.Fatalf("problems:\n%s", said(problems))
-	}
-}
-
-// circleOf are Go files whose folders use each other in a ring: a uses b, b uses c… and the last uses a.
-func circleOf(names ...string) map[string]string {
-	files := map[string]string{"go.mod": "module example.test\n\ngo 1.27\n"}
-	for index, name := range names {
-		next := names[(index+1)%len(names)]
-		files[name+"/"+name+".go"] = "package " + name + "\n\nimport \"example.test/" + next + "\"\n\nvar X = 0\n\nvar _ = " + next + ".X\n"
-	}
-	return files
-}
-
-func TestACircleThatGotSmallerIsNoNewProblemAndKeepsItsDecision(t *testing.T) {
-	files := circleOf("a", "b", "c")
-	choices := reading(CircleRule)
-	before := keptOf(t, files, choices)
-	before.Accept("circle:a+b+c", "one module", ByPerson)
-	// b now reaches back into a: the ring a, b, c is broken, and a and b are what is left of it.
-	files["b/b.go"] = "package b\n\nimport \"example.test/a\"\n\nvar X = 0\n\nvar _ = a.X\n"
-	files["c/c.go"] = "package c\n\nvar X = 0\n"
-	host, folder := project(t, files)
-	after := Keep(scanWith(t, host, folder, choices), before, time.Now())
-	if problems := after.Problems(); len(problems) != 1 || problems[0].ID != "circle:a+b" {
-		t.Fatalf("problems:\n%s", said(problems))
-	}
-	if brought := after.NewSince(before); len(brought) != 0 {
-		t.Fatalf("a smaller circle was new:\n%s", said(brought))
-	}
-	if after.Decisions["circle:a+b"] != Accepted || after.Reasons["circle:a+b"] != "one module" {
-		t.Fatalf("the decision did not follow the circle: %v %v", after.Decisions, after.Reasons)
-	}
-	fixed, brought := Changes(before.Facts.allProblems(choices), after.Facts.allProblems(choices))
-	if len(fixed) != 0 || len(brought) != 0 {
-		t.Fatalf("a circle made smaller was fixed %s or brought %s", said(fixed), said(brought))
-	}
-}
-
-func TestAFolderOfPagesIsNoHub(t *testing.T) {
-	files := map[string]string{"go.mod": "module example.test\n\ngo 1.27\n"}
-	imports, uses := "", ""
-	for index := range hubFanOut {
-		name := fmt.Sprintf("part%d", index)
-		files[name+"/p.go"] = "package " + name + "\n\nvar X = 0\n"
-		imports += "\t\"example.test/" + name + "\"\n"
-		uses += "var _ = " + name + ".X\n"
-	}
-	for _, folder := range []string{"web/views", "web/shell"} {
-		files[folder+"/v.go"] = "package " + pathBase(folder) + "\n\nimport (\n" + imports + ")\n\n" + uses
-	}
-	host, folder := project(t, files)
-	problems := scan(t, host, folder).problems(reading(HubRule))
-	if len(problems) != 1 || problems[0].ID != "hub:web/shell" {
-		t.Fatalf("problems:\n%s", said(problems))
+	for _, each := range scan(t, host, folder).Folders {
+		if want := each.Path == "app/src/main/java/com/example"; each.Entry != want {
+			t.Fatalf("%s is a way in: %v, want %v", each.Path, each.Entry, want)
+		}
 	}
 }

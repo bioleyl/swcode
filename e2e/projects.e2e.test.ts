@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  configTab,
+  configSection,
   DESKTOP,
   GREET,
   navItem,
@@ -125,7 +125,7 @@ describe('a project’s check after each edit', () => {
     await settle(page);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'Defaults').click();
+    await configSection(page, 'After each edit').click();
     await settle(page);
 
     // The command is typed once, and stays through the page's own redraws and a reload.
@@ -178,7 +178,7 @@ describe('a project’s rules', () => {
     await settle(page);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'Permissions').click();
+    await configSection(page, 'Allowed without asking').click();
     await settle(page);
     const rules = page.locator('sc-project-allowed');
     await rules.locator('.rule .heading').getByText('echo', { exact: true }).waitFor();
@@ -209,7 +209,7 @@ describe('a project’s sandbox', () => {
     await settle(page);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'Permissions').click();
+    await configSection(page, 'Trust and sandbox').click();
     await settle(page);
 
     const card = page.locator('sc-project-sandbox');
@@ -232,7 +232,7 @@ describe('a project’s sandbox', () => {
     await page.evaluate('0');
     await expect.poll(() => toggle.isChecked()).toBe(false);
     await page.reload();
-    await configTab(page, 'Permissions').click();
+    await configSection(page, 'Trust and sandbox').click();
     await settle(page);
     await expect.poll(() => card.locator('.sandboxed').getByRole('switch').isChecked()).toBe(false);
     expect(await overflow(page)).toBe(0);
@@ -297,11 +297,11 @@ describe('a project’s page', () => {
     const page = await openProject(rig);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'Defaults').click();
+    await configSection(page, 'New sessions').click();
     await settle(page);
     const card = page.locator('project-page .defaults');
     const reset = page.locator('project-page .reset');
-    await card.getByText('until you pick otherwise here', { exact: false }).waitFor();
+    await card.getByText('until you pick otherwise', { exact: false }).waitFor();
     expect(await reset.isHidden()).toBe(true);
 
     await card.locator('sc-session-choices .thinking').getByText('Low', { exact: true }).click();
@@ -330,11 +330,11 @@ describe('a project’s page', () => {
     await settle(page);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'Defaults').click();
+    await configSection(page, 'New sessions').click();
     await settle(page);
     await reset.click();
     await settle(page);
-    await card.getByText('until you pick otherwise here', { exact: false }).waitFor();
+    await card.getByText('until you pick otherwise', { exact: false }).waitFor();
     expect(await reset.isHidden()).toBe(true);
   });
 
@@ -496,5 +496,56 @@ describe('skills', () => {
     await page.getByText('Here are the notes.').waitFor();
     await page.getByText('Skills the agent was told of: release-notes').waitFor();
     expect(await overflow(page)).toBe(0);
+  });
+});
+
+describe('a project’s Config and header', () => {
+  it('opens a Config section from its address, and an outline entry writes its own', async () => {
+    const rig = await start({ replies: [{ text: 'Hello there.' }] });
+    const page = await rig.browser.newPage({ viewport: DESKTOP });
+    await page.goto(rig.link);
+    await page.locator('home-page textarea').fill('Hi');
+    await page.locator('home-page textarea').press('Enter');
+    await page.getByText('Hello there.').waitFor();
+    const row = page.locator('sc-nav .item[data-depth="0"][data-id^="project:"]');
+    const projectId = ((await row.getAttribute('data-id')) ?? '').replace('project:', '');
+
+    await page.evaluate(`location.hash = '#/projects/${projectId}/config/schedules'`);
+    await settle(page);
+    const entry = (label: string) => configSection(page, label);
+    await expect.poll(() => entry('Schedules').getAttribute('aria-current')).toBe('location');
+    const viewport = page.viewportSize();
+    await expect
+      .poll(
+        async () => (await page.locator('project-page section[data-section="schedules"]').boundingBox())?.y ?? -1
+      )
+      .toBeLessThan(viewport?.height ?? 0);
+
+    await entry('Notifications').click();
+    await settle(page);
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/projects/${projectId}/config/notifications`);
+    await page.reload();
+    await settle(page);
+    await expect.poll(() => entry('Notifications').getAttribute('aria-current')).toBe('location');
+  });
+
+  it('pins the project at the top of the nav from its header, and takes it back', async () => {
+    const rig = await start({ replies: [{ text: 'Hello there.' }] });
+    const page = await rig.browser.newPage({ viewport: DESKTOP });
+    await page.goto(rig.link);
+    await page.locator('home-page textarea').fill('Hi');
+    await page.locator('home-page textarea').press('Enter');
+    await page.getByText('Hello there.').waitFor();
+    await navItem(page, basename(rig.workspace)).click();
+    await settle(page);
+    const pinned = page.locator('sc-nav jl-side-nav').getByText('Pinned', { exact: true });
+    expect(await pinned.count()).toBe(0);
+
+    const pin = page.locator('project-page jl-button.pin');
+    await pin.click();
+    await pinned.waitFor();
+    await expect.poll(() => pin.locator('.text').textContent()).toBe('Unpin');
+    await pin.click();
+    await expect.poll(() => pinned.count()).toBe(0);
   });
 });

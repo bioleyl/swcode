@@ -6,15 +6,49 @@ jl-tab-panel {
   padding-top: var(--jl-space-6);
 }
 
-/* What new sessions start with, and the todos: one card, as wide as a form. */
-.defaults,
-.after-edit,
+/* The todos: one card, as wide as a form. */
 .todos {
   max-width: var(--jl-page-form);
 }
 
-.after-edit {
-  margin-top: var(--jl-space-4);
+/* Config: one page of sections, as wide as a form, its outline beside it while there is room. */
+.config {
+  display: grid;
+  grid-template-columns: 180px minmax(0, var(--jl-page-form));
+  align-items: start;
+  gap: var(--jl-space-8);
+}
+
+.outline {
+  position: sticky;
+  top: var(--jl-space-4);
+}
+
+.config-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-5);
+}
+
+/* A section scrolled to stops a little under the window's top, not against it. */
+.config-sections section {
+  scroll-margin-top: var(--jl-space-4);
+}
+
+.look .rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-4);
+}
+
+@media (max-width: 900px) {
+  .config {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .outline {
+    display: none;
+  }
 }
 
 .after-edit-form {

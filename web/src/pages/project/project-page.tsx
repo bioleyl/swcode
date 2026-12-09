@@ -8,46 +8,58 @@ import {
   JlField,
   JlInput,
   JlLoadState,
+  JlOutline,
   JlPage,
+  JlSelect,
   JlSwitch,
   JlTabPanel,
   JlTabs,
   toast,
 } from '@syware/jlib';
 
+import { ComputerColorSchema } from '../../../../shared/protocol/desktop.schema';
 import { MAX_AFTER_EDIT, MAX_TODO_TEXT } from '../../../../shared/protocol/project.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
+import { colorOptions, DEFAULT_COLOR } from '../../lib/core/colors';
 import { placeText } from '../../lib/hosts';
 import { appDefaults } from '../../lib/new-session';
 import { presetOf } from '../../lib/presets';
-import { sessionsInProject } from '../../lib/project-groups';
-import { isSkillOn, SKILL_ORIGIN_LABELS } from '../../lib/project-skills';
 import {
-  CONFIG_TAB_LABELS,
-  CONFIG_TABS,
+  CONFIG_SECTION_LABELS,
+  CONFIG_SECTIONS,
   DEFAULT_PROJECT_TAB,
+  isConfigSection,
   isProjectTab,
   PROJECT_TAB_LABELS,
-} from '../../lib/project-tabs';
+} from '../../lib/project/project-tabs';
+import { sessionsInProject } from '../../lib/project-groups';
+import { isSkillOn, SKILL_ORIGIN_LABELS } from '../../lib/project-skills';
 import { liveStatus } from '../../lib/session-status';
 import { isSwcodeBaseIn } from '../../lib/swcode-base';
 import { ScSessionChoices } from '../../molecules/sc-session-choices';
 import { ScSessionRow } from '../../molecules/sc-session-row';
 import { ScTodoRow } from '../../molecules/sc-todo-row';
+import { ScCodeHealth } from '../../organisms/project/sc-code-health';
 import { ScProjectAllowed } from '../../organisms/sc-project-allowed';
-import { ScProjectArchitecture } from '../../organisms/sc-project-architecture';
 import { ScProjectSandbox } from '../../organisms/sc-project-sandbox';
 import { ScProjectSchedules } from '../../organisms/sc-project-schedules';
 import { daemon } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
-import { hrefOf, newSessionPath, projectTabPath, sessionPath } from '../../services/navigation';
+import {
+  hrefOf,
+  newSessionPath,
+  projectSectionPath,
+  projectTabPath,
+  sessionPath,
+} from '../../services/navigation';
 import { presetChoices, presetsBus } from '../../services/presets';
-import { setProjectArchitecture } from '../../services/project-architecture';
 import {
   askToRemoveProject,
   findProject,
   projectListBus,
   setProjectAfterEdit,
+  setProjectColor,
+  setProjectPinned,
   setProjectTrust,
 } from '../../services/project-list';
 import { setProjectNotifications } from '../../services/project-notifications';
@@ -63,11 +75,12 @@ import { allSessions, findSession, sessionListBus } from '../../services/session
 import { installSwcodeBase, readSwcodeBase, removeSwcodeBase, swcodeBaseBus } from '../../services/swcode-base';
 import styles from './project-page.css?inline';
 
+import type { OutlineItem } from '@syware/jlib';
 import type { SessionDefaults } from '../../../../shared/protocol/choices.schema';
 import type { Project, ProjectTodo } from '../../../../shared/protocol/project.schema';
 import type { SessionSummary } from '../../../../shared/protocol/session.schema';
 import type { ProjectSkill, SwcodeBaseStatus } from '../../../../shared/protocol/skill.schema';
-import type { ProjectTab } from '../../lib/project-tabs';
+import type { ConfigSection, ProjectTab } from '../../lib/project/project-tabs';
 import type { SwcodeBasePlace, SwcodeBaseRead } from '../../types/swcode-base.types';
 
 const APP_NAME = 'swcode';
@@ -75,7 +88,7 @@ const NOT_FOUND = 'This project is not on the daemon';
 // What the defaults card says it shows: the project's own, or the app's until it has some.
 const DEFAULTS_SET = 'Set for this project. The composer still changes them for one session.';
 const DEFAULTS_APP =
-  'The app’s defaults, until you pick otherwise here. The composer still changes them for one session.';
+  'The app’s defaults, until you pick otherwise. The composer still changes them for one session.';
 const SKILLS_NOTE =
   'Read in your ~/.agents/skills and the project’s .agents/skills. The agent is told of those on, and each is a / command in the composer.';
 // The card of swcode's own skill: what it says, each place's button, as swcode-base is there or not, and what the
@@ -113,14 +126,28 @@ const TODO_PLACEHOLDER = 'What needs doing?';
 const TODO_DELETE_NOTE = 'It is removed from this project’s todos.';
 const UNTRUSTED_NOTE =
   'Its AGENTS.md and its own skills are kept from the agent, and its commands keep their sandbox. Trust a folder whose files you know: the agent follows what they say as your instructions.';
-const AFTER_EDIT_NOTE =
-  'A command run in the project’s folder after each file the agent writes or edits: a formatter, a linter, a type check. What it says goes back to the agent with its edit, so it corrects itself without being asked.';
+const AFTER_EDIT_NOTE = 'A command run on each file the agent writes; what it says goes back to the agent.';
 const AFTER_EDIT_SAVED = 'The check after each edit is saved';
 const AFTER_EDIT_CLEARED = 'No check runs after an edit any more';
-const NOTIFICATIONS_NOTE =
-  'Its sessions tell you on the device that shows them — its desktop app, its phone app, a browser — when one waits for you, ends its turn, or fails. Turn it off for a project that runs in the background, and the device’s own setting decides for it.';
-const ARCHITECTURE_NOTE =
-  'Its sessions check the code’s health: how its folders use each other — circles, layers, folders that reach into too many others — and its functions, copies and hotspots, each edit told what it brought. What the report suggests is yours to decide, and what you decide is kept and the agent follows it. Nothing is enforced. Turn it off for a project whose code you do not want the agent to check.';
+const NOTIFICATIONS_NOTE = 'Tell me on this device when one of its sessions needs me, ends or fails.';
+const LOOK_NOTE = 'How the project shows in the nav and in its sessions’ tabs.';
+// How long a section opened from its address is kept in place while the cards above it fill, in frames to wait for the
+// page to show and in milliseconds after; what only a person scrolling sends lets it go sooner.
+const SHOW_FRAMES = 60;
+const KEEP_SECTION_MS = 1_500;
+const PERSON_SCROLLS = ['wheel', 'touchmove', 'keydown'] as const;
+// A phone's header holds the pin and Remove as icons alone, or the buttons would take two rows.
+const PHONE_WIDTH = '(max-width: 720px)';
+const REMOVE_LABEL = 'Remove';
+const PINS = {
+  pinned: { hint: 'Take the project out of the nav’s Pinned', icon: 'pin-off', label: 'Unpin' },
+  unpinned: { hint: 'Keep the project at the top of the nav', icon: 'pin', label: 'Pin to nav' },
+} as const;
+const CONFIG_OUTLINE: OutlineItem<ConfigSection>[] = CONFIG_SECTIONS.map((id) => ({
+  id,
+  label: CONFIG_SECTION_LABELS[id],
+}));
+const CONFIG_TAB: ProjectTab = 'config';
 // A skill's line under its name: where it is, then the start of what it is for.
 const MAX_SKILL_LINE = 100;
 const ELLIPSIS = '…';
@@ -138,16 +165,18 @@ const skillLineOf = (skill: ProjectSkill): string =>
 class Unread extends Error {}
 
 /**
- * A project, where its folder is, in tabs each with its own address: its sessions, the newest first, each with its
- * delete button; what its new sessions start with and the check after an edit, what the folder may do, and the
- * schedules it starts itself, in three tabs of its config; the skills its sessions find, each turned on or off for
- * them with its switch, and swcode-base, put in the project or in the home.
+ * A project, where its folder is, with its pin in the header, in tabs each with its own address: its sessions, the
+ * newest first, each with its delete button; its todos; its code health; the skills its sessions find, each turned on
+ * or off with its switch, and swcode-base; and its config, one page of sections beside an outline (what new sessions
+ * start with, the check after an edit, its colour and pin, what the folder may do, its schedules, its notifications),
+ * each section with an address of its own.
  */
 export class ProjectPage extends ScElement {
   static readonly selector = 'project-page';
 
   readonly route = this.useAttributes({
     id: () => this.render(),
+    section: (section) => this.showSection(isConfigSection(section) ? section : undefined),
     tab: (tab) => this.showTab(isProjectTab(tab) ? tab : DEFAULT_PROJECT_TAB),
   });
 
@@ -160,6 +189,7 @@ export class ProjectPage extends ScElement {
   // Each skill's switch, by its name, as last drawn.
   private readonly _switches = new Map<string, JlSwitch>();
   // The project and its check after an edit as the field last showed them: it is written again only when they change.
+  private _phone = false;
   private _afterEditShown = '';
   // Each todo's row, by its id: a row stays itself when the lists change, so one being edited keeps what was typed.
   private readonly _todoRows = new Map<string, ScTodoRow>();
@@ -168,15 +198,19 @@ export class ProjectPage extends ScElement {
     afterEditForm: ref<HTMLFormElement>('.after-edit-form'),
     afterEditInput: ref<JlInput>('.after-edit-input'),
     allowed: ref(ScProjectAllowed),
-    architecture: ref(ScProjectArchitecture),
-    architectureOn: ref<JlSwitch>('.architecture-on'),
     choices: ref(ScSessionChoices),
+    color: ref<JlSelect>('.color'),
     defaults: ref<JlCard>('.defaults'),
     empty: ref(JlEmpty),
+    health: ref(ScCodeHealth),
+    healthTab: ref<JlTabPanel>('.health-tab'),
     list: ref('.sessions'),
     newSession: ref<JlButton>('.new-session'),
     notifications: ref<JlSwitch>('.notifies'),
+    outline: ref<JlOutline<ConfigSection>>('.outline'),
     page: ref(JlPage),
+    pin: ref<JlButton>('.pin'),
+    pinned: ref<JlSwitch>('.pinned'),
     remove: ref<JlButton>('.remove'),
     reset: ref<JlButton>('.reset'),
     sandbox: ref(ScProjectSandbox),
@@ -197,8 +231,9 @@ export class ProjectPage extends ScElement {
   templateHtml(): Node {
     return (
       <JlPage appName={APP_NAME} width="standard">
+        <JlButton slot="actions" class="pin" variant="ghost" />
         <JlButton slot="actions" class="remove" icon="trash" variant="ghost" hint="Remove the project" />
-        <JlButton slot="actions" class="new-session" icon="plus" variant="primary" hint="New session" />
+        <JlButton slot="actions" class="new-session" icon="plus" variant="primary" label="New session" />
         <JlAlert class="untrusted" tone="warn" heading="You have not trusted this folder" hidden>
           {UNTRUSTED_NOTE}
           <JlButton slot="actions" class="trust" label="Trust this folder" size="sm" />
@@ -237,67 +272,12 @@ export class ProjectPage extends ScElement {
               />
             </JlCard>
           </JlTabPanel>
-          <JlTabPanel name="config" label={PROJECT_TAB_LABELS.config.label} icon={PROJECT_TAB_LABELS.config.icon}>
-            <JlTabs class="config-tabs" label="Config" value={CONFIG_TABS[0]}>
-              <JlTabPanel
-                name="defaults"
-                label={CONFIG_TAB_LABELS.defaults.label}
-                icon={CONFIG_TAB_LABELS.defaults.icon}>
-                <JlCard class="defaults" heading="New sessions start with">
-                  <ScSessionChoices />
-                  <JlButton
-                    class="reset"
-                    variant="ghost"
-                    size="sm"
-                    icon="refresh"
-                    label="Use the app’s defaults"
-                  />
-                </JlCard>
-                <JlCard class="after-edit" heading="After each edit" description={AFTER_EDIT_NOTE}>
-                  <form class="after-edit-form">
-                    <JlField label="Command" hint="{file} stands for the file the agent wrote. Empty for none.">
-                      <JlInput
-                        class="after-edit-input"
-                        autocomplete="off"
-                        placeholder="npx biome check --write {file}"
-                        maxlength={String(MAX_AFTER_EDIT)}
-                      />
-                    </JlField>
-                    <JlButton type="submit" label="Save" />
-                  </form>
-                </JlCard>
-              </JlTabPanel>
-              <JlTabPanel
-                name="permissions"
-                label={CONFIG_TAB_LABELS.permissions.label}
-                icon={CONFIG_TAB_LABELS.permissions.icon}>
-                <ScProjectSandbox />
-                <ScProjectAllowed />
-              </JlTabPanel>
-              <JlTabPanel
-                name="architecture"
-                label={CONFIG_TAB_LABELS.architecture.label}
-                icon={CONFIG_TAB_LABELS.architecture.icon}>
-                <JlCard class="architecture" heading="Code health" description={ARCHITECTURE_NOTE}>
-                  <JlSwitch class="architecture-on" label="Check the code’s health" />
-                </JlCard>
-                <ScProjectArchitecture />
-              </JlTabPanel>
-              <JlTabPanel
-                name="schedules"
-                label={CONFIG_TAB_LABELS.schedules.label}
-                icon={CONFIG_TAB_LABELS.schedules.icon}>
-                <ScProjectSchedules />
-              </JlTabPanel>
-              <JlTabPanel
-                name="notifications"
-                label={CONFIG_TAB_LABELS.notifications.label}
-                icon={CONFIG_TAB_LABELS.notifications.icon}>
-                <JlCard class="notifications" heading="Notifications" description={NOTIFICATIONS_NOTE}>
-                  <JlSwitch class="notifies" label="Tell me on this device" />
-                </JlCard>
-              </JlTabPanel>
-            </JlTabs>
+          <JlTabPanel
+            class="health-tab"
+            name="health"
+            label={PROJECT_TAB_LABELS.health.label}
+            icon={PROJECT_TAB_LABELS.health.icon}>
+            <ScCodeHealth />
           </JlTabPanel>
           <JlTabPanel name="skills" label={PROJECT_TAB_LABELS.skills.label} icon={PROJECT_TAB_LABELS.skills.icon}>
             <div class="side">
@@ -322,6 +302,71 @@ export class ProjectPage extends ScElement {
               </JlCard>
             </div>
           </JlTabPanel>
+          <JlTabPanel name="config" label={PROJECT_TAB_LABELS.config.label} icon={PROJECT_TAB_LABELS.config.icon}>
+            <div class="config">
+              <JlOutline<ConfigSection> class="outline" label="Config" items={CONFIG_OUTLINE} />
+              <div class="config-sections">
+                <section data-section="sessions">
+                  <JlCard class="defaults" heading={CONFIG_SECTION_LABELS.sessions}>
+                    <ScSessionChoices />
+                    <JlButton
+                      class="reset"
+                      variant="ghost"
+                      size="sm"
+                      icon="refresh"
+                      label="Use the app’s defaults"
+                    />
+                  </JlCard>
+                </section>
+                <section data-section="after-edit">
+                  <JlCard
+                    class="after-edit"
+                    heading={CONFIG_SECTION_LABELS['after-edit']}
+                    description={AFTER_EDIT_NOTE}>
+                    <form class="after-edit-form">
+                      <JlField label="Command" hint="{file} stands for the file the agent wrote. Empty for none.">
+                        <JlInput
+                          class="after-edit-input"
+                          autocomplete="off"
+                          placeholder="npx biome check --write {file}"
+                          maxlength={String(MAX_AFTER_EDIT)}
+                        />
+                      </JlField>
+                      <JlButton type="submit" label="Save" />
+                    </form>
+                  </JlCard>
+                </section>
+                <section data-section="look">
+                  <JlCard class="look" heading={CONFIG_SECTION_LABELS.look} description={LOOK_NOTE}>
+                    <div class="rows">
+                      <JlField label="Colour" orientation="horizontal">
+                        <JlSelect class="color" options={colorOptions('Picked for it')} />
+                      </JlField>
+                      <JlSwitch class="pinned" label="Pinned at the top of the nav" />
+                    </div>
+                  </JlCard>
+                </section>
+                <section data-section="trust">
+                  <ScProjectSandbox />
+                </section>
+                <section data-section="allowed">
+                  <ScProjectAllowed />
+                </section>
+                <section data-section="schedules">
+                  <ScProjectSchedules />
+                </section>
+                <section data-section="notifications">
+                  <JlCard class="notifications">
+                    <JlSwitch
+                      class="notifies"
+                      label={CONFIG_SECTION_LABELS.notifications}
+                      description={NOTIFICATIONS_NOTE}
+                    />
+                  </JlCard>
+                </section>
+              </div>
+            </div>
+          </JlTabPanel>
         </JlTabs>
       </JlPage>
     );
@@ -338,7 +383,14 @@ export class ProjectPage extends ScElement {
     this._refs.trust.events.register('press', () => setProjectTrust(this.route.id ?? '', true));
     this._refs.reset.events.register('press', () => this.saveDefaults(undefined));
     this._refs.notifications.events.register('change', (on) => setProjectNotifications(this.route.id ?? '', on));
-    this._refs.architectureOn.events.register('change', (on) => setProjectArchitecture(this.route.id ?? '', on));
+    this._refs.pin.events.register('press', () => this.togglePin());
+    this.watchPhoneWidth();
+    this._refs.pinned.events.register('change', (pinned) => setProjectPinned(this.route.id ?? '', pinned));
+    this._refs.color.events.register('change', (color) => this.saveColor(color));
+    this._refs.health.events.register('counted', (count) =>
+      this._refs.healthTab.badge.set(count === 0 ? '' : String(count))
+    );
+    this.wireOutline();
     this._refs.skillsState.events.register('retry', () => this.loadSkills(this.route.id ?? ''));
     this._refs.swcodeBaseInProject.events.register('press', () => void this.changeSwcodeBase('project'));
     this._refs.swcodeBaseInHome.events.register('press', () => void this.changeSwcodeBase('home'));
@@ -394,6 +446,7 @@ export class ProjectPage extends ScElement {
     this._refs.newSession.href.set(project ? hrefOf(newSessionPath(project.id)) : '');
     this._refs.newSession.hidden = !project;
     this._refs.remove.hidden = !project;
+    this._refs.pin.hidden = !project;
     const sessions = project ? sessionsInProject(project, allSessions()) : [];
     this._refs.list.replaceChildren(...sessions.map((session) => this.rowOf(session)));
     this._refs.empty.hidden = !project || sessions.length > 0;
@@ -407,8 +460,8 @@ export class ProjectPage extends ScElement {
     this._refs.allowed.project.set(project);
     this._refs.schedules.project.set(project);
     this._refs.notifications.checked.set(project.notificationsOff !== true);
-    this._refs.architectureOn.checked.set(project.architectureOff !== true);
-    this._refs.architecture.project.set(project);
+    this._refs.health.project.set(project);
+    this.renderLook(project);
     this.renderTodos(project);
     this.renderSkills(project);
     if (this._skillsOf !== project.id) {
@@ -416,6 +469,99 @@ export class ProjectPage extends ScElement {
       this.loadSkills(project.id);
       this.loadSwcodeBase(project.id);
     }
+  }
+
+  /** The pin in the header and the Config tab's colour and switch, as the project has them. */
+  private renderLook(project: Project): void {
+    const look = PINS[project.pinned === true ? 'pinned' : 'unpinned'];
+    this._refs.pin.icon.set(look.icon);
+    this._refs.pin.label.set(this._phone ? '' : look.label);
+    this._refs.pin.hint.set(look.hint);
+    this._refs.pinned.checked.set(project.pinned === true);
+    this._refs.color.value.set(project.color ?? DEFAULT_COLOR);
+  }
+
+  /** On a phone the header's pin and Remove show their icons alone; wider, their words too. */
+  private watchPhoneWidth(): void {
+    const query = window.matchMedia(PHONE_WIDTH);
+    const follow = (phone: boolean): void => {
+      this._phone = phone;
+      this._refs.remove.label.set(phone ? '' : REMOVE_LABEL);
+      const project = findProject(this.route.id ?? '');
+      if (project !== undefined) {
+        this.renderLook(project);
+      }
+    };
+    follow(query.matches);
+    query.addEventListener('change', (event) => follow(event.matches), { signal: this.killSignal });
+  }
+
+  private togglePin(): void {
+    const project = this.project();
+    if (project) {
+      setProjectPinned(project.id, project.pinned !== true);
+    }
+  }
+
+  /** A colour chosen: one of the computers', or the one picked from the project's id again. */
+  private saveColor(chosen: string): void {
+    const color = ComputerColorSchema.safeParse(chosen);
+    setProjectColor(this.route.id ?? '', color.success ? color.data : undefined);
+  }
+
+  /**
+   * The Config tab's outline: an entry pressed scrolls to its section, and the section read is the address's, so a
+   * reload or a link comes back to it.
+   */
+  private wireOutline(): void {
+    const sections = new Map(
+      CONFIG_SECTIONS.map((id) => [id, this.getElement<HTMLElement>(`section[data-section="${id}"]`)])
+    );
+    this._refs.outline.watch(sections);
+    this._refs.outline.events.register('select', (id) => {
+      sections.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      this.keepSection(id);
+    });
+    this._refs.outline.events.register('change', (id) => this.keepSection(id));
+  }
+
+  private keepSection(section: ConfigSection): void {
+    history.replaceState(history.state, '', hrefOf(projectSectionPath(this.route.id ?? '', CONFIG_TAB, section)));
+  }
+
+  /** The section the address names, scrolled to once the tab shows it. */
+  private showSection(section: ConfigSection | undefined): void {
+    if (section === undefined) {
+      return;
+    }
+    this._refs.outline.value.set(section);
+    const target = this.getElement<HTMLElement>(`section[data-section="${section}"]`);
+    const sections = this.getElement<HTMLElement>('.config-sections');
+    const kept = new AbortController();
+    const keep = (): void => target.scrollIntoView({ block: 'start' });
+    // The page shows a frame or more after its address changed: the section is scrolled to once it is laid out.
+    const whenShown = (frames: number): void => {
+      if (target.getClientRects().length > 0) {
+        keep();
+        return;
+      }
+      if (frames > 0) {
+        requestAnimationFrame(() => whenShown(frames - 1));
+      }
+    };
+    whenShown(SHOW_FRAMES);
+    // The cards above it fill as their data comes and push it down: it is kept in place a moment, unless the person
+    // scrolls.
+    const resized = new ResizeObserver(() => keep());
+    resized.observe(sections);
+    const release = (): void => {
+      resized.disconnect();
+      kept.abort();
+    };
+    for (const type of PERSON_SCROLLS) {
+      window.addEventListener(type, release, { once: true, signal: kept.signal });
+    }
+    setTimeout(release, KEEP_SECTION_MS);
   }
 
   /** The tab the page shows: the one its address names, or the sessions when it names none yet. */

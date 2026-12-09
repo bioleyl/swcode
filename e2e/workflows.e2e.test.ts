@@ -22,7 +22,8 @@ async function editStep(page: Page, name: string, role: string, prompt: string):
   await page.locator('workflows-page .step-name input').fill(name);
   await page.locator('workflows-page .step-role textarea').fill(role);
   await page.locator('workflows-page .step-prompt textarea').fill(prompt);
-  await page.locator('workflows-page .step-apply').click();
+  // A step's form is taken as it is left: Tab out of the last field.
+  await page.locator('workflows-page .step-prompt textarea').press('Tab');
   await settle(page);
 }
 

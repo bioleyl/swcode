@@ -11,24 +11,41 @@
   background: var(--jl-surface-2);
 }
 
-/* The pin, at the message's corner: quiet until the message is pointed at or reached with the keyboard, and always
-   shown while a pin points here. */
+/*
+ * The pin, outside the message in the conversation's margin, so the text keeps its whole width; centred on the first
+ * line. It shows when the message is pointed at or reached with the keyboard, and stays while a pin points here; a
+ * screen without hover keeps it, quieter.
+ */
 .pin {
   position: absolute;
-  top: var(--jl-space-2);
-  right: var(--jl-space-2);
-  opacity: 0.45;
+  top: -2px;
+  left: 100%;
+  margin-left: 2px;
+  opacity: 0;
   transition: opacity 120ms var(--jl-ease);
 }
 
+:host([author="user"]) .pin {
+  top: 12px;
+}
+
 :host(:hover) .pin,
-:host([pinned]) .pin,
-.pin:focus-visible {
+:host(:focus-within) .pin,
+:host([pinned]) .pin {
   opacity: 1;
 }
 
+/* A pinned message keeps the pin's own icon, marked in the accent: "pin-off" would read as not pinned. */
 :host([pinned]) .pin {
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-accent-soft);
   color: var(--jl-accent);
+}
+
+@media (hover: none) {
+  .pin {
+    opacity: 0.45;
+  }
 }
 
 .body {
@@ -262,4 +279,22 @@ td:first-child {
   border: 1px solid var(--jl-line);
   border-radius: var(--jl-radius);
   background: var(--jl-surface);
+}
+
+/* A phone's margin cannot hold it: the pin floats at the first line's end, which alone gives way to it. */
+@media (max-width: 720px) {
+  .pin {
+    position: static;
+    float: right;
+    margin: -2px -6px 0 var(--jl-space-1);
+  }
+
+  /* Text flows around a float only in block flow: a flex body would step aside from it whole. */
+  .body {
+    display: block;
+  }
+
+  .body > * + * {
+    margin-top: 12px;
+  }
 }

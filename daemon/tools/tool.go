@@ -95,6 +95,8 @@ type Context struct {
 	Architecture *ArchitectureTurn
 	// ArchitectureFolder is the daemon's folder where projects' structures are kept; empty keeps none.
 	ArchitectureFolder string
+	// ArchitectureSaved is told when the tools kept the project's structure anew; nil tells nobody.
+	ArchitectureSaved func()
 	// AfterEdit is the project's check after an edit: a command run in the workspace once a file was written,
 	// `{file}` standing for it; empty for none.
 	AfterEdit string

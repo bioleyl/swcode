@@ -31,6 +31,9 @@ export const anyStarting = (servers: readonly McpServer[]): boolean =>
 export const EXAMPLE_FILE = `{
   "mcpServers": {
     "docs": { "url": "https://example.com/mcp" },
-    "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"] }
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"]
+    }
   }
 }`;

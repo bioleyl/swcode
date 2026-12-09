@@ -12,6 +12,8 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-left'
   | 'chevron-right'
+  | 'chevrons-down'
+  | 'chevrons-up'
   | 'circle'
   | 'circle-alert'
   | 'circle-arrow-up'

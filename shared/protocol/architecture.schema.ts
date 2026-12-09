@@ -29,9 +29,13 @@ export type ArchitectureFolder = z.infer<typeof ArchitectureFolderSchema>;
 
 /** One of the analyses the scan makes of a project's structure: what it looks for, and whether the project reads it. */
 export const ArchitectureRuleSchema = z.object({
+  // How many undecided problems it finds in the code last read, whether the project reads it or not.
+  found: z.number().int().default(0),
   id: z.string(),
   label: z.string(),
   on: z.boolean(),
+  // One a project starts on: the page's Recommended set.
+  recommended: z.boolean().default(false),
   said: z.string(),
 });
 export type ArchitectureRule = z.infer<typeof ArchitectureRuleSchema>;
@@ -59,6 +63,8 @@ export const ArchitectureThresholdSchema = z.object({
   default: z.number(),
   id: z.string(),
   label: z.string(),
+  // The analysis that reads by it.
+  rule: z.string().default(''),
   said: z.string(),
   value: z.number(),
   whole: z.boolean(),

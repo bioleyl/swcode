@@ -301,6 +301,14 @@ func (h handlers) SetProjectNotifications(message protocol.ClientMessageSetProje
 	return h.problem(h.app.Projects.SetNotifications(message.ProjectID, message.On))
 }
 
+func (h handlers) SetProjectColor(message protocol.ClientMessageSetProjectColor) struct{} {
+	return h.problem(h.app.Projects.SetColor(message.ProjectID, message.Color))
+}
+
+func (h handlers) SetProjectPinned(message protocol.ClientMessageSetProjectPinned) struct{} {
+	return h.problem(h.app.Projects.SetPinned(message.ProjectID, message.Pinned))
+}
+
 func (h handlers) SetProjectAfterEdit(message protocol.ClientMessageSetProjectAfterEdit) struct{} {
 	return h.problem(h.app.Projects.SetAfterEdit(message.ProjectID, message.Command))
 }

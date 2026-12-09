@@ -1,20 +1,23 @@
 import { createElement, css } from '@jadis/core';
-import { JlAccordionItem, JlBadge, JlButton, JlDialog, JlField, JlProgress, JlTextarea } from '@syware/jlib';
+import { JlButton, JlDialog, JlField, JlProgressRing, JlSegmented, JlTextarea } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
 import { agentLine } from '../../lib/agents';
-import { daemonLine, hostOf } from '../../lib/daemon-lines';
 import { tokens } from '../../lib/format';
+import { openProblems } from '../../lib/project/code-health';
+import { contextTone, modelLine, PANEL_PARTS, partOptions } from '../../lib/view/inspector';
+import { problemText } from '../../lib/view/problem-text';
 import { ScAgentDetails } from '../chat/sc-agent-details';
 import styles from './sc-side-panel.css?inline';
 
 import type { ArchitectureProblem, ArchitectureView } from '../../../../shared/protocol/architecture.schema';
 import type { Terminal } from '../../../../shared/protocol/messages.schema';
-import type { PresetStatus, SourceStatus } from '../../../../shared/protocol/models.schema';
+import type { PresetStatus } from '../../../../shared/protocol/models.schema';
 import type { SessionPin, SessionStatus, SessionSummary } from '../../../../shared/protocol/session.schema';
 import type { AgentView } from '../../types/conversation.types';
 import type { DaemonState } from '../../types/daemon.types';
+import type { PanelPart } from '../../types/inspector.types';
 
 const ACTIVITY: Readonly<Record<SessionStatus, string>> = {
   idle: 'Waiting for your message',
@@ -29,12 +32,6 @@ const ENTER = 'Enter';
 const ESCAPE = 'Escape';
 
 const NOT_READ = 'Not read yet.';
-
-/** A section's count, as the badge of its heading: no badge while there is nothing inside it. */
-const count = (badge: JlBadge, inside: number, more = false): void => {
-  badge.label.set(inside === 0 ? '' : `${inside}${more ? '+' : ''}`);
-  badge.hidden = inside === 0;
-};
 
 /** A day as the report says it, in the reader's own way of writing one. */
 const dayOf = (derived: string): string => new Date(derived).toLocaleDateString();
@@ -59,37 +56,24 @@ const agentNode = (agent: AgentView, open: (agent: AgentView) => void): Node => 
   </button>
 );
 
-const CONNECTED = 'Connected';
-const UNREACHABLE = 'Unreachable';
-
-/** An llm-server the agents ask: its name, whether it answers, and its address under them. */
-const serverNode = (source: SourceStatus): Node => (
-  <div class="server" data-reachable={String(source.reachable)} title={source.url}>
-    <span class="dot" aria-hidden="true" />
-    <div class="stated">
-      <p class="heading">
-        <span class="name">{source.name}</span>
-        <span class="state">{source.reachable ? CONNECTED : UNREACHABLE}</span>
-      </p>
-      <p class="address">{hostOf(source.url)}</p>
-    </div>
-  </div>
-);
-
 type SessionJob = SessionSummary['jobs'][number];
 
 /**
- * Beside a session on a wide screen, each part under its own heading that opens and closes: the pins, the agents at
- * work, the commands they left running, the project's terminals, the llm-servers and whether they answer, the
- * project's structure when its tool is on, and how full the context is. A heading's badge says how much the part
- * holds. `stopJob` asks to stop a command; a terminal row opens it, and its own button closes it; a subagent's row
- * opens its task, model, state and calls.
+ * Beside a session on a wide screen, an inspector: on top, always, a summary of what one glances at — how full the
+ * context is (a ring that turns orange, then red), the model and its llm-server, the branch, the speed of the last
+ * reply; under it one part at a time, picked in a segmented control whose segments say how much each holds: the
+ * activity (the agents at work and the commands they left running), the project's terminals, the pins, and the
+ * project's code health when its tool is on. The activity shows by itself when subagents start. `stopJob` asks to stop
+ * a command; a terminal row opens it, and its own button closes it; a subagent's row opens its task, model, state and
+ * calls.
  */
 export class ScSidePanel extends ScElement {
   static readonly selector = 'sc-side-panel';
 
   // The subagent whose details are open, until another is picked.
   private _shownAgent = '';
+  // The part shown under the summary, as the person last picked it.
+  private _part: PanelPart = 'activity';
   // The problem the person is accepting, while the reason dialog is open.
   private _accepting: ArchitectureProblem | undefined;
   // The reason dialog, made at the first acceptance: a session that never accepts keeps no hidden field.
@@ -121,20 +105,22 @@ export class ScSidePanel extends ScElement {
     },
     { immediate: true }
   );
-  readonly daemon = this.useChange<DaemonState>(
-    { kind: 'unknown' },
-    (state) => {
-      this.renderServers(state);
-      this.render();
-    },
-    { immediate: true }
-  );
-  readonly agents = this.useChange<AgentView[]>([], (agents) => {
+  readonly daemon = this.useChange<DaemonState>({ kind: 'unknown' }, () => this.render(), { immediate: true });
+  readonly agents = this.useChange<AgentView[]>([], (agents, before) => {
     this._refs.subagents.replaceChildren(
       ...agents.slice(0, MAX_AGENTS_SHOWN).map((agent) => agentNode(agent, (picked) => this.openAgent(picked)))
     );
-    count(this._refs.agentsCount, agents.length);
     this._refs.details.agent.set(agents.find((agent) => agent.id === this._shownAgent));
+    // Agents starting work bring the activity forward, whatever part was shown.
+    if (working(agents) > working(before ?? [])) {
+      this.showPart('activity');
+    }
+    this.renderParts();
+  });
+  /** What git says of the session's folder, in a few words: its branch, ahead or behind, what changed. */
+  readonly git = this.useChange('', (line) => {
+    this._refs.git.textContent = line;
+    this._refs.git.hidden = line === '';
   });
   /** The prompt tokens of the last reply: the conversation so far. */
   readonly used = this.useChange(0, () => this.render());
@@ -158,90 +144,67 @@ export class ScSidePanel extends ScElement {
 
   private readonly _refs = this.useRefs((ref) => ({
     activity: ref('.main .activity'),
-    agentsCount: ref<JlBadge>('.agents-count'),
-    architectureCount: ref<JlBadge>('.architecture-count'),
-    architectureSection: ref<JlAccordionItem>('.architecture-section'),
     architectureWhen: ref('.when'),
-    context: ref(JlProgress),
     details: ref(ScAgentDetails),
+    git: ref('.git'),
     jobs: ref('.jobs'),
-    jobsCount: ref<JlBadge>('.jobs-count'),
-    jobsSection: ref<JlAccordionItem>('.background'),
+    jobsBlock: ref('.background'),
+    model: ref('.model-line'),
     newTerminal: ref<JlButton>('.new-terminal'),
     of: ref('.of'),
+    parts: ref<JlSegmented<PanelPart>>('.parts'),
     pins: ref('.pins'),
-    pinsCount: ref<JlBadge>('.pins-count'),
-    pinsSection: ref<JlAccordionItem>('.pins-section'),
     problems: ref('.problems'),
-    servers: ref('.servers'),
-    serversCount: ref<JlBadge>('.servers-count'),
+    ring: ref(JlProgressRing),
     speed: ref('.speed'),
     subagents: ref('.subagents'),
     terminals: ref('.terminals'),
-    terminalsCount: ref<JlBadge>('.terminals-count'),
-    terminalsSection: ref<JlAccordionItem>('.terminals-section'),
     used: ref('.used'),
-    version: ref('.version'),
   }));
 
   templateHtml(): Node {
     return (
       <>
-        <JlAccordionItem class="pins-section" heading="Pins" hidden>
-          <JlBadge class="pins-count" slot="icon" />
-          <div class="pins" />
-        </JlAccordionItem>
-        <JlAccordionItem class="agents-section" heading="Agents">
-          <JlBadge class="agents-count" slot="icon" />
-          <div class="body">
-            <div class="agent main">
-              <span class="dot" aria-hidden="true" />
-              <div class="stated">
-                <p class="heading">
-                  <span class="name">main</span>
-                </p>
-                <p class="activity" />
-              </div>
-            </div>
-            <div class="subagents" />
-          </div>
-        </JlAccordionItem>
-        <JlAccordionItem class="background" heading="Running in the background" hidden>
-          <JlBadge class="jobs-count" slot="icon" />
-          <div class="body">
-            <div class="jobs" />
-          </div>
-        </JlAccordionItem>
-        <JlAccordionItem class="terminals-section" heading="Terminals" hidden>
-          <JlBadge class="terminals-count" slot="icon" />
-          <div class="body">
-            <div class="terminals" />
-            <JlButton class="new-terminal" icon="plus" label="New terminal" variant="ghost" size="sm" />
-          </div>
-        </JlAccordionItem>
-        <JlAccordionItem class="servers-section" heading="llm-server">
-          <JlBadge class="servers-count" slot="icon" />
-          <div class="body">
-            <div class="servers" />
-          </div>
-        </JlAccordionItem>
-        <JlAccordionItem class="architecture-section" heading="Code health" hidden>
-          <JlBadge class="architecture-count" slot="icon" />
-          <div class="body">
-            <p class="when" />
-            <div class="problems" />
-          </div>
-        </JlAccordionItem>
-        <JlAccordionItem class="context-section" heading="Context">
-          <div class="body">
-            <p>
+        <section class="summary" aria-label="Session">
+          <JlProgressRing class="ring" size={56} thickness={6} showValue label="Context used" />
+          <div class="facts">
+            <p class="context">
               <strong class="used" /> <span class="of" />
             </p>
-            <JlProgress size="sm" />
+            <p class="model-line" />
+            <p class="git" hidden />
             <p class="speed" hidden />
           </div>
-        </JlAccordionItem>
-        <p class="version" />
+        </section>
+        <JlSegmented<PanelPart> class="parts" size="sm" block label="Show in the panel" />
+        <div class="part" data-part="activity">
+          <div class="agent main">
+            <span class="dot" aria-hidden="true" />
+            <div class="stated">
+              <p class="heading">
+                <span class="name">main</span>
+              </p>
+              <p class="activity" />
+            </div>
+          </div>
+          <div class="subagents" />
+          <div class="background" hidden>
+            <p class="label">Running in the background</p>
+            <div class="jobs" />
+          </div>
+        </div>
+        <div class="part" data-part="terminals" hidden>
+          <div class="terminals" />
+          <JlButton class="new-terminal" icon="plus" label="New terminal" variant="ghost" size="sm" />
+        </div>
+        <div class="part" data-part="pins" hidden>
+          <div class="pins" />
+          <p class="none">Pin a message to come back to it.</p>
+        </div>
+        <div class="part" data-part="health" hidden>
+          <p class="when" />
+          <div class="problems" />
+        </div>
         <ScAgentDetails />
       </>
     );
@@ -253,6 +216,33 @@ export class ScSidePanel extends ScElement {
 
   onConnect(): void {
     this._refs.newTerminal.events.register('press', () => this.events.emit('newTerminal'));
+    this._refs.parts.events.register('change', (part) => this.showPart(part));
+    this.renderParts();
+  }
+
+  /** Shows one part under the summary, and keeps it as the person's pick. */
+  private showPart(part: PanelPart): void {
+    this._part = part;
+    this.renderParts();
+  }
+
+  /**
+   * The segments, each with how much its part holds, those that hold nothing to offer left out (the terminals of a
+   * chat, the code health of a project without it); the part shown falls back to the activity when its segment goes.
+   */
+  private renderParts(): void {
+    const options = partOptions({
+      activity: this.agents.get().length + this.jobs.get().length,
+      health: this.openProblems()?.length,
+      pins: this.pins.get().length,
+      terminals: this.canTerminal.get() ? this.terminals.get().length : undefined,
+    });
+    const shown = options.some((option) => option.value === this._part) ? this._part : 'activity';
+    this._refs.parts.options.set(options);
+    this._refs.parts.value.set(shown);
+    for (const part of PANEL_PARTS) {
+      this.getElement<HTMLElement>(`.part[data-part="${part}"]`).hidden = part !== shown;
+    }
   }
 
   /** Opens the reason dialog of one problem: accepting it needs a reason the project keeps. */
@@ -414,9 +404,10 @@ export class ScSidePanel extends ScElement {
 
   private renderTerminals(): void {
     const terminals = this.terminals.get();
-    this._refs.terminalsSection.hidden = !this.canTerminal.get();
-    count(this._refs.terminalsCount, terminals.length);
     this._refs.terminals.replaceChildren(...terminals.map((terminal) => this.terminalNode(terminal)));
+    if (this.isConnected) {
+      this.renderParts();
+    }
   }
 
   /** A pin: its message's first words open it, the × takes it off. */
@@ -440,9 +431,11 @@ export class ScSidePanel extends ScElement {
   }
 
   private renderPins(pins: readonly SessionPin[]): void {
-    this._refs.pinsSection.hidden = pins.length === 0;
-    count(this._refs.pinsCount, pins.length);
     this._refs.pins.replaceChildren(...pins.map((pin) => this.pinNode(pin)));
+    this.getElement<HTMLElement>('.pins + .none').hidden = pins.length > 0;
+    if (this.isConnected) {
+      this.renderParts();
+    }
   }
 
   /** A command, and its stop button: a button keeps its clicks to itself, so each says which command it stops. */
@@ -462,19 +455,9 @@ export class ScSidePanel extends ScElement {
   }
 
   private renderJobs(jobs: readonly SessionJob[]): void {
-    this._refs.jobsSection.hidden = jobs.length === 0;
-    count(this._refs.jobsCount, jobs.length);
+    this._refs.jobsBlock.hidden = jobs.length === 0;
     this._refs.jobs.replaceChildren(...jobs.map((job) => this.jobNode(job)));
-  }
-
-  /** Each llm-server and whether it answers; while the daemon does not, what the app knows of it. */
-  private renderServers(state: DaemonState): void {
-    const servers =
-      state.kind === 'ready'
-        ? state.status.llama.sources.map(serverNode)
-        : [<p class="servers-note">{daemonLine(state).text}</p>];
-    count(this._refs.serversCount, state.kind === 'ready' ? state.status.llama.sources.length : 0);
-    this._refs.servers.replaceChildren(...servers);
+    this.renderParts();
   }
 
   /**
@@ -487,26 +470,17 @@ export class ScSidePanel extends ScElement {
       props: { label: 'Fix it', size: 'sm', variant: 'primary' },
     });
     fix.events.register('press', () => this.events.emit('fixProblem', problem));
-    const accepted = problem.decided === 'accepted';
     const accept = createElement(JlButton, {
       attrs: { class: 'accept' },
-      props: {
-        disabled: accepted,
-        label: accepted ? 'Accepted' : 'Accept',
-        size: 'sm',
-        variant: accepted ? 'primary' : 'ghost',
-      },
+      props: { label: 'Accept', size: 'sm', variant: 'ghost' },
     });
     accept.events.register('press', () => this.openAccept(problem));
     return (
-      <div class="problem" title={problem.suggest}>
+      <div class="problem">
         <div class="stated">
           <span class="rule">{rule}</span>
-          <span class="said">{problem.said}</span>
-          <span class="reason" hidden={problem.reason === undefined}>
-            {problem.reason ?? ''}
-          </span>
-          <span class="suggest">{problem.suggest}</span>
+          <span class="said">{problemText(problem.said)}</span>
+          <span class="suggest">{problemText(problem.suggest)}</span>
         </div>
         <div class="acts">
           {fix}
@@ -516,33 +490,45 @@ export class ScSidePanel extends ScElement {
     );
   }
 
+  /** The problems of the project still to decide on; nothing while its structure is not known. */
+  private openProblems(): ArchitectureProblem[] | undefined {
+    const view = this.architecture.get();
+    return view === undefined ? undefined : openProblems(view.problems);
+  }
+
   /** The project's structure: when its code was read, how many folders, and the problems worth a decision. */
   private renderArchitecture(): void {
     const view = this.architecture.get();
-    this._refs.architectureSection.hidden = view === undefined;
+    this.renderParts();
     if (view === undefined) {
       return;
     }
-    count(this._refs.architectureCount, view.problems.length, view.more);
     this._refs.architectureWhen.textContent =
       view.derived === undefined ? NOT_READ : `Read on ${dayOf(view.derived)} · ${view.folders.length} folders`;
     const labels = new Map(view.rules.map((rule) => [rule.id, rule.label]));
     this._refs.problems.replaceChildren(
-      ...view.problems.map((problem) => this.problemNode(problem, labels.get(problem.rule) ?? problem.rule))
+      ...openProblems(view.problems).map((problem) =>
+        this.problemNode(problem, labels.get(problem.rule) ?? problem.rule)
+      )
     );
   }
 
+  /** The summary: how full the context is, in the ring and in words, and the model with the llm-server it is on. */
   private render(): void {
-    const state = this.daemon.get();
-    const status = state.kind === 'ready' ? state.status : undefined;
     const used = this.used.get();
-    const capacity = this.main.get()?.contextTokens;
+    const main = this.main.get();
+    const capacity = main?.contextTokens;
     this._refs.used.textContent = tokens(used);
     this._refs.of.textContent = capacity ? `of ${tokens(capacity)} tokens` : 'tokens';
-    this._refs.context.max.set(capacity ?? 1);
-    this._refs.context.value.set(capacity ? Math.min(used, capacity) : 0);
-    this._refs.version.textContent = status?.version === undefined ? '' : `swcode ${status.version}`;
+    this._refs.ring.max.set(capacity ?? 1);
+    this._refs.ring.value.set(capacity ? Math.min(used, capacity) : 0);
+    this._refs.ring.tone.set(contextTone(used, capacity));
+    this._refs.model.textContent = modelLine(main, this.daemon.get());
   }
 }
+
+/** How many subagents work now. */
+const working = (agents: readonly AgentView[]): number =>
+  agents.filter((agent) => agent.state === 'working').length;
 
 ScSidePanel.register();

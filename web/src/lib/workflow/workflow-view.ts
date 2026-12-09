@@ -363,3 +363,20 @@ export function graphProblem(steps: readonly WorkflowStep[], edges: readonly Wor
     || reachProblem(steps, edges, read.start, read.finish)
   );
 }
+
+/** What a step lacks to run, in the words the editor says it with; empty when it can run. Start and End lack nothing. */
+export function stepProblemOf(step: WorkflowStep): string {
+  if (step.kind !== 'step') {
+    return '';
+  }
+  if (step.name === '') {
+    return 'A step needs a name.';
+  }
+  if (step.prompt === '') {
+    return `${step.name} needs its task: what it has to do.`;
+  }
+  if (step.exits.some((exit) => exit.label === '' || exit.when === '')) {
+    return `Each output of ${step.name} needs a name and when it is taken.`;
+  }
+  return '';
+}

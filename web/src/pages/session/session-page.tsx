@@ -1,16 +1,19 @@
 import { css } from '@jadis/core';
-import { JlAlert, JlBadge, JlButton, JlDrawer, toast } from '@syware/jlib';
+import { JlAlert, JlBadge, JlButton, JlDrawer, JlProgressRing, toast } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
 import { agentsOf } from '../../lib/agents';
 import { SESSION_COMMANDS } from '../../lib/commands';
 import { contextText, speedLine } from '../../lib/format';
+import { gitLine } from '../../lib/git-state';
 import { currentPlan } from '../../lib/plan';
 import { presetOf, presetStatusOf } from '../../lib/presets';
+import { PROJECT_COLOR_VALUES, projectColor, projectMark } from '../../lib/project/nav-projects';
 import { projectFolderOf } from '../../lib/project-groups';
 import { skillsOn } from '../../lib/project-skills';
 import { canDeleteSession, deleteHintOf, liveStatus, SESSION_STATUS_LOOKS } from '../../lib/session-status';
+import { contextTone } from '../../lib/view/inspector';
 import { ScSessionTodos } from '../../molecules/sc-session-todos';
 import { ScTitle } from '../../molecules/sc-title';
 import { ScArcade } from '../../organisms/sc-arcade';
@@ -25,9 +28,10 @@ import { ScTerminal } from '../../organisms/sc-terminal';
 import { ScWorkflowRun } from '../../organisms/sc-workflow-run';
 import { daemon, daemonBus } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
-import { navigate, newPathOf } from '../../services/navigation';
+import { hrefOf, navigate, newPathOf, projectPath } from '../../services/navigation';
 import { presetChoices, presetsBus } from '../../services/presets';
 import {
+  architectureBus,
   architectureFixPrompt,
   decideArchitecture,
   fixArchitectureProblem,
@@ -43,7 +47,7 @@ import { findSession, sessionListBus } from '../../services/session-list';
 import { restoreCheckpoint } from '../../services/session-restore';
 import { sessionRevealBus, takeReveal } from '../../services/session-reveal';
 import { sessionLeft, sessionShown } from '../../services/session-stream';
-import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../../services/side-panel';
+import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelChoice } from '../../services/side-panel';
 import { allTerminals, terminalKey, terminalListBus, terminalsIn } from '../../services/terminals';
 import styles from './session-page.css?inline';
 
@@ -68,6 +72,8 @@ import type { TerminalSize } from '../../types/terminal.types';
 
 const NOT_FOUND = 'This session is not on the daemon.';
 const NO_PROJECT = 'This session works in no project: a todo needs one.';
+// A share of the context, as the header words it.
+const PERCENT = 100;
 const REVIEW_HINT = 'What the workspace has uncommitted, to review and commit';
 const INFO_HINT = 'Where this session works: its git, its project and its computer';
 const COMMITTED = 'The changes are committed';
@@ -80,6 +86,9 @@ const NEW_TERMINAL_ROWS = 24;
 // How many events a session page opens with, and how many each scroll to the top brings: the same for both, so a
 // page is enough to read through before the next is asked, and few enough for a long session to show at once.
 const HISTORY_EVENTS = 120;
+// How long the page waits, once a tool of a turn finished, before it asks git again: a command can commit or change
+// files mid-turn, and a burst of tools then makes one ask, not one each.
+const GIT_AFTER_TOOL_MS = 2000;
 // The events that can change the plan above the composer: a new turn hides the last one, a plan call shows its own.
 const PLAN_EVENTS: ReadonlySet<SessionEventKind> = new Set(['turnStarted', 'toolFinished']);
 const SUBAGENT_EVENTS: ReadonlySet<SessionEventKind> = new Set([
@@ -141,6 +150,8 @@ export class SessionPage extends ScElement {
   private _gitAsked = false;
   // Where the workspace stands in git, as the daemon last said: the header's info button opens it.
   private _git: GitState | undefined;
+  // The ask of git that waits for a burst of tools to settle, while one is planned.
+  private _gitTimer: number | undefined;
   // The project whose structure this page asked for, so a late answer of another one is dropped.
   private _architectureOf: string | undefined;
   // What the side panel shows of the project's structure, drawn again only when it changes.
@@ -198,7 +209,12 @@ export class SessionPage extends ScElement {
       this.forThisSession(message.sessionId, () =>
         this._refs.conversation.reasoning(message.messageId, message.text)
       ),
-    reviewChanges: (message) => this.forThisSession(message.sessionId, () => this._refs.review.show(message)),
+    // The review asked git as it is now: the header's count is asked again, so it says what the review lists.
+    reviewChanges: (message) =>
+      this.forThisSession(message.sessionId, () => {
+        this._refs.review.show(message);
+        this.askGit();
+      }),
     sessionEvent: (message) => this.forThisSession(message.sessionId, () => this.applyEvent(message.event)),
     sessionHistory: (message) =>
       this.forThisSession(message.sessionId, () => {
@@ -251,7 +267,14 @@ export class SessionPage extends ScElement {
   private readonly _refs = this.useRefs((ref) => ({
     arcade: ref(ScArcade),
     composer: ref(ScComposer),
+    context: ref<HTMLButtonElement>('.context-chip'),
+    contextShare: ref('.context-share'),
     conversation: ref(ScConversation),
+    crumb: ref<HTMLAnchorElement>('.crumb'),
+    crumbMark: ref('.crumb-mark'),
+    crumbName: ref('.crumb-name'),
+    crumbSeparator: ref('.crumb-separator'),
+    headerRing: ref<JlProgressRing>('.header-ring'),
     info: ref(ScSessionInfo),
     infoOpen: ref<JlButton>('.info'),
     panel: ref(ScSidePanel),
@@ -277,11 +300,38 @@ export class SessionPage extends ScElement {
         <div class="column">
           <div class="top">
             <header>
+              <a class="crumb" hidden>
+                <span class="crumb-mark" aria-hidden="true" />
+                <span class="crumb-name" />
+              </a>
+              <span class="crumb-separator" aria-hidden="true" hidden>
+                /
+              </span>
               <ScTitle />
               <JlBadge class="status" />
-              <JlButton class="info" icon="info" variant="ghost" size="sm" hint={INFO_HINT} hidden />
-              <JlButton class="review" icon="file-diff" variant="ghost" size="sm" hint={REVIEW_HINT} hidden />
               <JlButton class="delete" icon="trash" variant="ghost" size="sm" hidden />
+              <JlButton
+                class="info"
+                icon="info"
+                label="Details"
+                variant="ghost"
+                size="sm"
+                hint={INFO_HINT}
+                hidden
+              />
+              <JlButton
+                class="review"
+                icon="file-diff"
+                label="Review"
+                variant="ghost"
+                size="sm"
+                hint={REVIEW_HINT}
+                hidden
+              />
+              <button class="context-chip" type="button" hidden>
+                <JlProgressRing class="header-ring" size={18} thickness={3} label="Context used" />
+                <span class="context-share" />
+              </button>
               <JlButton class="panel-toggle" variant="ghost" size="sm" />
             </header>
             <ScWorkflowRun />
@@ -342,6 +392,8 @@ export class SessionPage extends ScElement {
     if (this._shownTerminal !== '') {
       daemon.send({ terminalId: this._shownTerminal, type: 'detachTerminal' });
     }
+    window.clearTimeout(this._gitTimer);
+    this._gitTimer = undefined;
   }
 
   /** What the daemon says, and what it says about itself: the page redraws what it shows. */
@@ -350,6 +402,7 @@ export class SessionPage extends ScElement {
     this.onBus(daemonBus, 'online', (online) => this.reopen(online));
     this.onBus(sessionListBus, 'changed', () => this.renderSummary());
     this.onBus(projectListBus, 'changed', () => {
+      this.renderCrumb(findSession(this._sessionId));
       this.renderSkills();
       this.renderLinkedTodos();
       this.renderArchitecture();
@@ -357,6 +410,12 @@ export class SessionPage extends ScElement {
     this.onBus(projectSkillsBus, 'changed', () => this.renderSkills());
     this.on(document, VISIBILITY_CHANGE, () => this.noteSeen());
     this.onBus(daemonStatusBus, 'changed', () => this.renderDaemon());
+    // The project kept its structure anew: a fix, an acceptance or the agent's own read changes the panel's count.
+    this.onBus(architectureBus, 'changed', (projectId) => {
+      if (this.projectInView()?.id === projectId) {
+        this.showArchitecture(keptArchitecture(projectId));
+      }
+    });
     this.onBus(presetsBus, 'changed', () => this.renderDaemon());
   }
 
@@ -447,13 +506,14 @@ export class SessionPage extends ScElement {
     this.wireInfo();
     this.wireArchitecture();
     this._refs.panelToggle.events.register('press', () => this.togglePanel());
+    this.on(this._refs.context, 'click', () => this.togglePanel());
     const drawer = this._refs.panelDrawer;
     drawer.events.register('open', () => this.renderPanel(true));
     drawer.events.register('close', () => this.renderPanel(false));
     this._refs.panel.events.register('stopJob', (jobId) =>
       daemon.send({ jobId, sessionId: this._sessionId, type: 'stopJob' })
     );
-    this.renderPanel(sidePanelOpen());
+    this.renderPanel(this.panelWanted());
   }
 
   /**
@@ -539,11 +599,24 @@ export class SessionPage extends ScElement {
     daemon.send({ sessionId: this._sessionId, type: 'gitState' });
   }
 
+  /** Asks git once the tools that just finished settle: one ask for a burst, never one per tool. */
+  private askGitSoon(): void {
+    if (this._gitTimer !== undefined) {
+      return;
+    }
+    this._gitTimer = window.setTimeout(() => {
+      this._gitTimer = undefined;
+      this.askGit();
+    }, GIT_AFTER_TOOL_MS);
+  }
+
   /** Where the workspace stands in git, kept for the info button; nothing where git could not say. */
   private showGit(state: GitState): void {
     this._git = state;
     // The info button's dialog says the same, and is kept true to while it is open.
     this._refs.info.git.set(state);
+    this._refs.panel.git.set(gitLine(state)?.text ?? '');
+    this._refs.reviewOpen.label.set(state.changed > 0 ? `Review ${state.changed}` : 'Review');
   }
 
   /**
@@ -778,9 +851,8 @@ export class SessionPage extends ScElement {
     if (event.kind === 'turnFinished') {
       this.askGit();
     }
-    if (event.kind === 'architectureChecked') {
-      // The daemon read the project's structure again at the end of the turn: the panel shows what it keeps now.
-      this.refreshArchitecture();
+    if (event.kind === 'toolFinished') {
+      this.askGitSoon();
     }
     if (PLAN_EVENTS.has(event.kind)) {
       this._refs.plan.show(currentPlan(this._events));
@@ -840,7 +912,7 @@ export class SessionPage extends ScElement {
       drawer.open.get() ? drawer.close() : drawer.show();
       return;
     }
-    this.showPanel(!sidePanelOpen());
+    this.showPanel(!this.panelWanted());
   }
 
   /** The panel stands beside a wide page and slides over a narrow one, from the header's button. */
@@ -853,7 +925,7 @@ export class SessionPage extends ScElement {
       (event) => {
         this._panelNarrow = event.matches;
         this.placePanel();
-        this.renderPanel(sidePanelOpen());
+        this.renderPanel(this.panelWanted());
       },
       { signal: this.killSignal }
     );
@@ -870,6 +942,20 @@ export class SessionPage extends ScElement {
     panelSlot.append(panel);
   }
 
+  /**
+   * Whether the panel stands beside the conversation: as the person last chose, else while the session has something
+   * going on (a turn, subagents), leaving the conversation the room otherwise.
+   */
+  private panelWanted(): boolean {
+    const session = findSession(this._sessionId);
+    return sidePanelChoice() ?? (session !== undefined && liveStatus(session) !== 'idle');
+  }
+
+  /** Whether the panel shows now: beside the conversation, or in its drawer on a narrow page. */
+  private panelShown(): boolean {
+    return this._panelNarrow ? this._refs.panelDrawer.open.get() : this.panelWanted();
+  }
+
   /** Shows or hides the side panel, for this page and the next ones. */
   private showPanel(open: boolean): void {
     setSidePanelOpen(open);
@@ -879,6 +965,7 @@ export class SessionPage extends ScElement {
   /** Closed, the panel leaves its room to the conversation; its button offers the other way. */
   private renderPanel(open: boolean): void {
     this.reflect(PANEL_CLOSED, !open);
+    this.renderDaemon();
     const shown = this._panelNarrow ? this._refs.panelDrawer.open.get() : open;
     this._refs.panelToggle.icon.set(shown ? 'panel-close' : 'panel-open');
     this._refs.panelToggle.hint.set(shown ? 'Hide the side panel' : 'Show the side panel');
@@ -903,6 +990,7 @@ export class SessionPage extends ScElement {
     const coding = session !== undefined && kind === 'code';
     this._refs.infoOpen.hidden = !coding;
     this._refs.reviewOpen.hidden = !coding;
+    this.renderCrumb(session);
     if (!this._gitAsked) {
       this.askGit();
     }
@@ -929,8 +1017,30 @@ export class SessionPage extends ScElement {
     this._refs.plan.working.set((session?.status ?? 'idle') !== 'idle');
     this._refs.panel.status.set(session?.status ?? 'idle');
     this._refs.arcade.status.set(live);
+    if (sidePanelChoice() === undefined) {
+      this.renderPanel(this.panelWanted());
+    }
     this.noteSeen();
     document.title = session ? `${session.title} · swcode` : 'swcode';
+  }
+
+  /**
+   * The project the session works in, before its title: its mark in its colour and its name, a link to the project's
+   * page. A chat, and a session whose folder is no project, have none.
+   */
+  private renderCrumb(session: SessionSummary | undefined): void {
+    const project = session === undefined ? undefined : this.projectOf(session);
+    const { crumb, crumbMark, crumbName, crumbSeparator } = this._refs;
+    crumb.hidden = project === undefined;
+    crumbSeparator.hidden = project === undefined;
+    if (project === undefined) {
+      return;
+    }
+    crumb.href = hrefOf(projectPath(project.id));
+    crumb.title = `Open ${project.name}`;
+    crumbName.textContent = project.name;
+    crumbMark.textContent = projectMark(project.name);
+    crumbMark.style.setProperty('--mark-color', PROJECT_COLOR_VALUES[projectColor(project)]);
   }
 
   /** The delete button: none without a session, held while it works, which the daemon would refuse to delete. */
@@ -1005,22 +1115,6 @@ export class SessionPage extends ScElement {
     this._refs.info.architecture.set(view);
   }
 
-  /**
-   * The project's structure read again at the end of a turn: the panel shows what the project keeps now, without
-   * reading the code a second time — the daemon did that already, and kept it.
-   */
-  private refreshArchitecture(): void {
-    const project = this.projectInView();
-    if (project === undefined || project.architectureOff === true) {
-      return;
-    }
-    void readArchitecture(project.id).then((view) => {
-      if (view !== undefined) {
-        this.showArchitecture(view);
-      }
-    });
-  }
-
   /** The session in view is seen as it is now, while the window shows it: its icon in the navigation empties. */
   private noteSeen(): void {
     const session = findSession(this._sessionId);
@@ -1039,6 +1133,26 @@ export class SessionPage extends ScElement {
     this._refs.panel.main.set(main);
     this._refs.composer.seesPictures.set(main?.vision ?? false);
     this._refs.composer.context.set(contextText(this._used, main?.contextTokens));
+    this.renderHeaderRing(main?.contextTokens);
+  }
+
+  /**
+   * While the panel is closed its ring moves into the header with the share it shows, so how full the context is stays
+   * in sight; pressing it opens the panel.
+   */
+  private renderHeaderRing(capacity: number | undefined): void {
+    const { context, contextShare, headerRing } = this._refs;
+    context.hidden = this.panelShown() || !capacity;
+    if (!capacity) {
+      return;
+    }
+    const used = Math.min(this._used, capacity);
+    headerRing.max.set(capacity);
+    headerRing.value.set(used);
+    headerRing.tone.set(contextTone(this._used, capacity));
+    contextShare.textContent = `${Math.round((used / capacity) * PERCENT)}%`;
+    context.title = `${contextText(this._used, capacity)} tokens of context used: open the side panel for more`;
+    context.setAttribute('aria-label', context.title);
   }
 }
 

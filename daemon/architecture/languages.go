@@ -98,20 +98,95 @@ func parseSource(name, text string) (*gotreesitter.Tree, *gotreesitter.Language,
 	return tree, lang, true
 }
 
-// readTree is what a file holds, read by the grammar of its language: what it imports, whether it is a way into the
-// project, and what each of its functions is. The second result tells whether a grammar read the file at all.
-func readTree(name, text string, choices Choices) (imports []string, entry bool, functions []functionRead, ok bool) {
+// fileRead is what a grammar read of one file: what it imports, which of those it loads as it loads (a file graph's
+// circle runs through those only), whether it is a way into the project, and what each of its functions is.
+type fileRead struct {
+	imports   []string
+	loaded    map[string]bool
+	entry     bool
+	functions []functionRead
+	// ok tells whether a grammar read the file at all.
+	ok bool
+}
+
+// readTree is what a file holds, read by the grammar of its language.
+func readTree(name, text string, choices Choices) fileRead {
 	tree, lang, ok := parseSource(name, text)
 	if !ok {
-		return nil, false, nil, false
+		return fileRead{}
 	}
 	defer tree.Release()
 	source := []byte(text)
 	root := tree.RootNode()
 	language := lang.Name
-	imports = treeImports(root, lang, source, language)
-	functions = functionsIn(root, lang, source, choices)
-	return imports, treeEntry(root, lang, source, language, functions), functions, true
+	imports := treeImports(root, lang, source, language)
+	functions := functionsIn(root, lang, source, choices)
+	return fileRead{
+		imports: imports, loaded: loadedImports(root, lang, source, language, imports),
+		entry: treeEntry(root, lang, source, language, functions), functions: functions, ok: true,
+	}
+}
+
+// loadedImports are the imports a file runs as it loads. A script's import of types only, and its dynamic `import()`
+// or `import.meta.glob`, load nothing then: a circle through them is no circle at load. Every other language loads
+// what it imports.
+func loadedImports(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte, language string, imports []string) map[string]bool {
+	loaded := map[string]bool{}
+	if !scriptLanguages[language] {
+		for _, spec := range imports {
+			loaded[spec] = true
+		}
+		return loaded
+	}
+	walkNodes(root, func(node *gotreesitter.Node) {
+		if node.Type(lang) == "call_expression" && lazyLoaders[nodeText(node.ChildByFieldName("function", lang), source)] {
+			return
+		}
+		if typesOnly(node, lang, source) {
+			return
+		}
+		for _, spec := range scriptTreeImports(node, lang, source) {
+			loaded[spec] = true
+		}
+	})
+	return loaded
+}
+
+// scriptLanguages are the grammars whose imports may load nothing: types only, or a module loaded later.
+var scriptLanguages = map[string]bool{"typescript": true, "tsx": true, "javascript": true}
+
+// lazyLoaders load a module when they are called, not when the file loads.
+var lazyLoaders = map[string]bool{"import": true, "import.meta.glob": true}
+
+// typesOnly tells whether an import or re-export statement brings types alone: `import type …`, `export type … from`,
+// or braces whose every name is marked `type`.
+func typesOnly(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) bool {
+	kind := node.Type(lang)
+	if kind != "import_statement" && kind != "export_statement" {
+		return false
+	}
+	text := strings.Join(strings.Fields(node.Text(source)), " ")
+	if strings.HasPrefix(text, "import type ") || strings.HasPrefix(text, "export type ") {
+		return true
+	}
+	clause, _, found := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(text, "import "), "export "), " from ")
+	if !found || !strings.HasPrefix(clause, "{") || !strings.HasSuffix(clause, "}") {
+		return false
+	}
+	names := strings.Split(strings.Trim(clause, "{} "), ",")
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" && !strings.HasPrefix(name, "type ") {
+			return false
+		}
+	}
+	return true
+}
+
+func nodeText(node *gotreesitter.Node, source []byte) string {
+	if node == nil {
+		return ""
+	}
+	return node.Text(source)
 }
 
 // treeEntry tells whether a file is a way into the project: Go's main package, a Python script that runs itself, or

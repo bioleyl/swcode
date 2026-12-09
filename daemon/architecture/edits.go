@@ -23,8 +23,7 @@ type EditChange struct {
 }
 
 // EditProblems is what an edit of one source file does to the problems, by the analyses the project reads: a function
-// it pushed past a threshold or back under it, an import that makes or breaks a circle, goes against the layers or a
-// forbidden dependency, or makes a hub. name is the file's path in the project, by slashes; before is its text before
+// it pushed past a threshold or back under it, an import that goes against the layers or a forbidden dependency. name is the file's path in the project, by slashes; before is its text before
 // the edit, empty for a new file. The rest of the project is what was kept of it, so both versions are read against
 // the same structure and only what the edit changed tells; a problem the person decided on is not named. A test, a
 // generated file and a file no grammar reads change nothing.
@@ -79,8 +78,8 @@ func readEdited(name, text string, choices Choices) (editedFile, bool) {
 	if text == "" {
 		return editedFile{}, false
 	}
-	imports, _, functions, read := readTree(name, text, choices)
-	return editedFile{imports: imports, functions: functions}, read
+	read := readTree(name, text, choices)
+	return editedFile{imports: read.imports, functions: read.functions}, read.ok
 }
 
 // sourcesWith are the source files the scan read, with the edited one, which may be new: what an import resolves
@@ -96,7 +95,7 @@ func (k Kept) sourcesWith(name string) map[string]string {
 
 // withFile is the kept facts with one file as the edit left it: its functions in place of the ones kept of it, and
 // its folder reaching into what it imports. An import into a folder the project does not hold makes no edge, as in
-// a scan; the file's folder is added when the project held none, so a new folder is not an orphan of the edit's.
+// a scan; the file's folder is added when the project held none, so a new folder takes the edit's imports.
 func (k Kept) withFile(name string, file editedFile, sources map[string]string) Facts {
 	facts := k.Facts
 	facts.Functions = slices.DeleteFunc(slices.Clone(k.Functions), func(function Function) bool { return function.Path == name })

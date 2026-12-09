@@ -7,18 +7,25 @@ import {
   JlPageOutlet,
   JlSearchButton,
   JlTabBar,
+  JlTabStrip,
   JlToaster,
+  registerIcons,
 } from '@syware/jlib';
 
 import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';
+import { sessionTabKey, sessionTabs, tabAfterClosing } from '../lib/project/session-tabs';
 import { removalConsequence, sessionInProject, sessionsInProject } from '../lib/project-groups';
+import { LIT_ICONS, nextNeedingYou, nowSessions } from '../lib/session-lights';
+import { waitingCount } from '../lib/session-status';
 import { COMPUTERS_TOPIC, SETTINGS_TOPICS } from '../lib/settings-topics';
+import { ScStatusBar } from '../molecules/sc-status-bar';
 import { ScBrand } from '../organisms/sc-brand';
 import { ScConnect } from '../organisms/sc-connect';
 import { NAV_ID, projectNavId, ScNav, sessionNavId } from '../organisms/sc-nav';
 import { ScProjectDialog } from '../organisms/sc-project-dialog';
+import { ScNowSheet } from '../organisms/session/sc-now-sheet';
 import { homeToken } from '../services/access';
 import { storedComputers } from '../services/computer-store';
 import { daemon } from '../services/daemon';
@@ -50,6 +57,7 @@ import { seenBus, seenSessions } from '../services/seen-sessions';
 import { allSessions, findSession, sessionListBus } from '../services/session-list';
 import { revealInSession } from '../services/session-reveal';
 import { searchSessions, sessionSearchBus } from '../services/session-search';
+import { closeSessionTab, openSessionTab, sessionTabIds, sessionTabsBus } from '../services/session-tabs';
 import { loadStartup } from '../services/startup';
 import { offerSwcodeBase, readSwcodeBase } from '../services/swcode-base';
 import { offerUpdate } from '../services/update-offer';
@@ -59,14 +67,18 @@ import { ROUTES } from './routes';
 import styles from './sc-app-shell.css?inline';
 
 import type { ActiveRoute } from '@jadis/core';
-import type { PaletteCommand, TabBarItem } from '@syware/jlib';
+import type { PaletteCommand, TabBarItem, TabStripItem } from '@syware/jlib';
 import type { SettingsTopic } from '../lib/settings-topics';
 import type { Project, SessionKind } from '../types/app-shell.types';
 import type { DaemonState } from '../types/daemon.types';
 import type { PaletteTarget, PaletteTargetMap } from '../types/palette.types';
 import type { RouteName } from './routes';
 
+// The session tabs draw each session lit as the navigation does.
+registerIcons(LIT_ICONS);
+
 const HASH_CHANGE = 'hashchange';
+const KEY_DOWN = 'keydown';
 const TRUST_QUESTION =
   'Its AGENTS.md and its own skills are instructions the agent follows as if they were yours. Trust a folder whose files you know. Otherwise they are kept from the agent and its commands keep their sandbox, until its Config tab says you trust it.';
 // A window as narrow as a phone's, where the session page puts its composer along the bottom.
@@ -74,11 +86,20 @@ const PHONE_QUERY = '(max-width: 720px)';
 // The states in which no daemon the page may talk to answers: a page or app with no computer yet pairs in their place.
 const UNPAIRED_STATES: ReadonlySet<DaemonState['kind']> = new Set(['badAnswer', 'locked', 'offline', 'refused']);
 
-/** A phone's tabs, under the page: a new session or chat, every session, the settings; More opens the navigation. */
+/**
+ * A phone's tabs, under the page: a new session or chat, every session (counting those that need the person), the
+ * settings; More opens the navigation.
+ */
 const TAB = { new: 'new', sessions: 'sessions', settings: 'settings' } as const;
-const tabsFor = (mode: SessionKind): TabBarItem[] => [
+const tabsFor = (mode: SessionKind, waiting: number): TabBarItem[] => [
   { href: hrefOf(newPathOf(mode)), icon: 'plus', id: TAB.new, label: 'New' },
-  { href: hrefOf(SESSIONS_PATH), icon: 'message', id: TAB.sessions, label: 'Sessions' },
+  {
+    badge: waiting || undefined,
+    href: hrefOf(SESSIONS_PATH),
+    icon: 'message',
+    id: TAB.sessions,
+    label: 'Sessions',
+  },
   { href: hrefOf(SETTINGS_PATH), icon: 'settings', id: TAB.settings, label: 'Settings' },
 ];
 
@@ -106,6 +127,7 @@ const PLACES: Readonly<Record<RouteName, (params: Record<string, string>) => Pla
   newSession: () => ({ mode: 'code', nav: NAV_ID.newSession, tab: TAB.new }),
   notFound: () => ({ nav: '', tab: '' }),
   project: (params) => ({ mode: 'code', nav: projectNavId(params.id ?? ''), tab: TAB.sessions }),
+  projectSection: (params) => ({ mode: 'code', nav: projectNavId(params.id ?? ''), tab: TAB.sessions }),
   projectTab: (params) => ({ mode: 'code', nav: projectNavId(params.id ?? ''), tab: TAB.sessions }),
   session: (params) => ({
     mode: findSession(params.id ?? '')?.kind,
@@ -117,6 +139,18 @@ const PLACES: Readonly<Record<RouteName, (params: Record<string, string>) => Pla
   settingsTopic: () => ({ nav: '', tab: TAB.settings }),
   workflow: () => ({ mode: 'code', nav: NAV_ID.workflows, tab: '' }),
   workflows: () => ({ mode: 'code', nav: NAV_ID.workflows, tab: '' }),
+};
+
+// How far a swipe must go along the bar, and how little across it, to step to another session.
+const SWIPE_PX = 60;
+const SWIPE_SLANT = 0.5;
+
+/** A swipe's step: to the left, the next session (1); to the right, the one before (-1); none for a tap or a slant. */
+const swipeOf = (dx: number, dy: number): number => {
+  if (Math.abs(dx) < SWIPE_PX || Math.abs(dy) > Math.abs(dx) * SWIPE_SLANT) {
+    return 0;
+  }
+  return dx < 0 ? 1 : -1;
 };
 
 const isRouteName = (name: string): name is RouteName => Object.hasOwn(PLACES, name);
@@ -136,6 +170,8 @@ export class ScAppShell extends ScElement {
   private _baseOffered = false;
   // What the palette finds by itself, as it opened: the conversations the daemon finds join them.
   private _commands: PaletteCommand[] = [];
+  // The session tabs as drawn: Alt and a digit picks one by its place among them.
+  private _tabs: TabStripItem[] = [];
 
   private readonly _palette: { [Kind in keyof PaletteTargetMap]: (target: PaletteTargetMap[Kind]) => void } = {
     action: (target) => this.runAction(target.action),
@@ -150,10 +186,13 @@ export class ScAppShell extends ScElement {
     connect: ref(ScConnect),
     frame: ref(JlAppShell),
     nav: ref(ScNav),
+    nowSheet: ref(ScNowSheet),
     outlet: ref(JlPageOutlet),
     palette: ref(JlCommandPalette),
     projectDialog: ref(ScProjectDialog),
+    sessionTabs: ref(JlTabStrip),
     tabs: ref(JlTabBar),
+    topBar: ref('.top-bar'),
     topBrand: ref<HTMLAnchorElement>('.top-brand'),
     topSearch: ref(JlSearchButton),
   }));
@@ -166,13 +205,16 @@ export class ScAppShell extends ScElement {
             <a class="top-brand">
               <ScBrand />
             </a>
+            <ScNowSheet />
             <JlSearchButton label="Search" compact />
           </div>
           <ScNav slot="nav" />
           <div class="main">
+            <JlTabStrip label="Open sessions" closable hidden />
             <JlAlert tone="danger" hidden />
             <JlPageOutlet />
           </div>
+          <ScStatusBar slot="status" />
           <JlTabBar slot="tabs" more="More" label="swcode" />
           <JlToaster />
           <JlCommandPalette
@@ -195,6 +237,7 @@ export class ScAppShell extends ScElement {
     this.wireNavigation();
     this.wirePalette();
     this.wireProjects();
+    this.wireSessionTabs();
     this.watchDaemon();
     this.showWhatIsListed();
   }
@@ -244,6 +287,87 @@ export class ScAppShell extends ScElement {
     this.onBus(projectListBus, 'changed', () => this._refs.nav.projects.set([...allProjects()]));
   }
 
+  /**
+   * The sessions open as tabs: drawn again as they open, close, change or are seen; × closes one, and Alt with a
+   * digit or N moves between them.
+   */
+  private wireSessionTabs(): void {
+    this._refs.sessionTabs.events.register('close', (id) => this.closeTab(id));
+    this.onBus(sessionTabsBus, 'changed', () => this.renderSessionTabs());
+    this.onBus(sessionListBus, 'changed', () => {
+      this.followTabs();
+      this.renderSessionTabs();
+    });
+    window.addEventListener(KEY_DOWN, (event) => this.pressed(event), { signal: this.killSignal });
+    this.wireSwipe();
+  }
+
+  /** On a phone, a swipe along the top bar steps to the session before or after the one shown, in the sheet's order. */
+  private wireSwipe(): void {
+    const start = { x: 0, y: 0 };
+    this.on(this._refs.topBar, 'pointerdown', (event) =>
+      Object.assign(start, { x: event.clientX, y: event.clientY })
+    );
+    this.on(this._refs.topBar, 'pointerup', (event) => {
+      const id = this._refs.nowSheet.step(swipeOf(event.clientX - start.x, event.clientY - start.y));
+      if (this.shownSession() !== '' && id !== undefined) {
+        navigate(sessionPath(id));
+      }
+    });
+  }
+
+  private renderSessionTabs(): void {
+    this._tabs = sessionTabs(sessionTabIds(), { seen: seenSessions(), sessions: allSessions() }, (id) =>
+      hrefOf(sessionPath(id))
+    );
+    this._refs.sessionTabs.items.set(this._tabs);
+    this._refs.sessionTabs.hidden = this._tabs.length === 0;
+  }
+
+  /** The session shown, or none: its tab is marked. */
+  private shownSession(): string {
+    return this._route?.name === 'session' ? (this._route.params.id ?? '') : '';
+  }
+
+  /** Closes a tab; when its session is the one shown, the next tab shows, or the new page once none is left. */
+  private closeTab(id: string): void {
+    const next = tabAfterClosing(sessionTabIds(), id);
+    closeSessionTab(id);
+    if (id !== this.shownSession()) {
+      return;
+    }
+    navigate(next === undefined ? newPathOf(workMode()) : sessionPath(next));
+  }
+
+  private pressed(event: KeyboardEvent): void {
+    const key = sessionTabKey(event);
+    if (!key) {
+      return;
+    }
+    event.preventDefault();
+    const id = key.kind === 'tab' ? this._tabs[key.index]?.id : this.nextNeedingYou();
+    if (id !== undefined) {
+      navigate(sessionPath(id));
+    }
+  }
+
+  private nextNeedingYou(): string | undefined {
+    return nextNeedingYou(nowSessions(allSessions(), seenSessions()), this.shownSession())?.id;
+  }
+
+  /**
+   * The session shown has its tab, marked: again after a list that came before the session was in it, which took its
+   * tab away.
+   */
+  private followTabs(): void {
+    const shown = this.shownSession();
+    this._refs.nowSheet.shown.set(shown);
+    if (shown !== '') {
+      openSessionTab(shown);
+    }
+    this._refs.sessionTabs.value.set(shown);
+  }
+
   /** The daemon's state, and the sessions as the daemon lists them. */
   private watchDaemon(): void {
     this.onBus(daemonStatusBus, 'changed', (state) => {
@@ -253,10 +377,16 @@ export class ScAppShell extends ScElement {
     });
     this.onBus(sessionListBus, 'changed', () => {
       this._refs.nav.sessions.set([...allSessions()]);
+      this._refs.nowSheet.sessions.set([...allSessions()]);
+      this._refs.tabs.items.set(tabsFor(workMode(), waitingCount(allSessions())));
       // A session opened before the list came: its kind is known now.
       this.followMode(this._route);
     });
-    this.onBus(seenBus, 'changed', () => this._refs.nav.seen.set({ ...seenSessions() }));
+    this.onBus(seenBus, 'changed', () => {
+      this._refs.nav.seen.set({ ...seenSessions() });
+      this._refs.nowSheet.seen.set({ ...seenSessions() });
+      this.renderSessionTabs();
+    });
     this.onBus(sessionListBus, 'created', (session) => navigate(sessionPath(session.id)));
   }
 
@@ -282,6 +412,7 @@ export class ScAppShell extends ScElement {
     nav.projects.set([...allProjects()]);
     nav.sessions.set([...allSessions()]);
     nav.seen.set({ ...seenSessions() });
+    this.renderSessionTabs();
     this.renderDaemon(daemonState());
   }
 
@@ -418,6 +549,7 @@ export class ScAppShell extends ScElement {
       return;
     }
     this._route = route;
+    this.followTabs();
     const place = this.placeOf(route);
     this._refs.nav.active.set(place.nav);
     this._refs.tabs.value.set(place.tab);
@@ -440,7 +572,7 @@ export class ScAppShell extends ScElement {
   /** The mode's sessions in the navigation, and its new one under swcode's name and a phone's New tab. */
   private renderMode(mode: SessionKind): void {
     this._refs.nav.mode.set(mode);
-    this._refs.tabs.items.set(tabsFor(mode));
+    this._refs.tabs.items.set(tabsFor(mode, waitingCount(allSessions())));
     this._refs.topBrand.href = hrefOf(newPathOf(mode));
   }
 }

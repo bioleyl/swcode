@@ -14,9 +14,10 @@ import {
   JlTabs,
 } from '@syware/jlib';
 
-import { COMPUTER_COLORS, ComputerColorSchema, THIS_COMPUTER } from '../../../../shared/protocol/desktop.schema';
+import { ComputerColorSchema, THIS_COMPUTER } from '../../../../shared/protocol/desktop.schema';
 import { PAIR_NUMBER_DIGITS } from '../../../../shared/protocol/pairing.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
+import { colorOptions, DEFAULT_COLOR } from '../../lib/core/colors';
 import { newPairNumber } from '../../lib/pair-number';
 import {
   LOCAL_ONLY_HEADING,
@@ -80,22 +81,7 @@ const INSTALL_LINES: Readonly<Record<InstallState, string>> = {
     'In the browser’s menu, choose “Add to Home Screen” (in Safari, the Share button first) or “Install app”: swcode then opens from its own icon, in a window of its own.',
   offered: 'Install swcode to open it from its own icon, in a window of its own.',
 };
-const DEFAULT_COLOR = 'default';
-const COLOR_LABELS: Readonly<Record<ComputerColor, string>> = {
-  amber: 'Amber',
-  blue: 'Blue',
-  green: 'Green',
-  orange: 'Orange',
-  pink: 'Pink',
-  red: 'Red',
-  slate: 'Slate',
-  teal: 'Teal',
-  violet: 'Violet',
-};
-const COLOR_OPTIONS: SelectOption[] = [
-  { label: 'Default', value: DEFAULT_COLOR },
-  ...COMPUTER_COLORS.map((color) => ({ label: COLOR_LABELS[color], value: color })),
-];
+const COLOR_OPTIONS: SelectOption[] = colorOptions('Default');
 const COMPUTER_ACTIONS: MenuItem<ComputerAction>[] = [
   { icon: 'pencil', label: 'Edit', value: 'edit' },
   { divider: true },
@@ -230,65 +216,69 @@ export class ScComputers extends ScElement {
   templateHtml(): Node {
     return (
       <div class="computers-topic">
-        <JlTabs label="Devices">
+        <JlTabs label="Devices" variant="pill">
           <JlTabPanel name="connected" icon="laptop" label="Connected devices">
-            <p class="lead">{CONNECTED_LEAD}</p>
-            <JlAlert class="local-only" tone="warn" heading={LOCAL_ONLY_HEADING} hidden>
-              {LOCAL_ONLY_NOTE}
-              <JlButton slot="actions" class="to-network" label="Network settings" size="sm" />
-            </JlAlert>
-            <div class="pair">
-              <h3>Pair a device</h3>
-              <p class="lead">{PAIR_LEAD}</p>
-              <JlField label="The number the device shows">
-                <JlInput class="pair-input" autocomplete="off" placeholder="123456" />
-              </JlField>
-              <JlButton class="pair-device" variant="primary" label="Pair the device" />
-              <JlAlert class="pair-line" hidden />
+            <div class="panel-body">
+              <p class="lead">{CONNECTED_LEAD}</p>
+              <JlAlert class="local-only" tone="warn" heading={LOCAL_ONLY_HEADING} hidden>
+                {LOCAL_ONLY_NOTE}
+                <JlButton slot="actions" class="to-network" label="Network settings" size="sm" />
+              </JlAlert>
+              <div class="pair">
+                <h3>Pair a device</h3>
+                <p class="lead">{PAIR_LEAD}</p>
+                <JlField label="The number the device shows">
+                  <JlInput class="pair-input" autocomplete="off" placeholder="123456" />
+                </JlField>
+                <JlButton class="pair-device" variant="primary" label="Pair the device" />
+                <JlAlert class="pair-line" hidden />
+              </div>
+              <div class="devices" />
+              <section class="install" hidden>
+                <h3>Install on this device</h3>
+                <p class="lead install-line" />
+                <JlButton class="install-now" icon="download" label="Install swcode" hidden />
+              </section>
+              <section class="notifications" hidden>
+                <h3>Notifications on this device</h3>
+                <p class="lead push-line" />
+                <p class="note push-problem" hidden />
+                <JlButton class="push" hidden />
+              </section>
+              <section class="reach">
+                <h3>Open it on a phone</h3>
+                <p class="lead">
+                  Open this address on the phone (its camera reads the code). Its page shows a number: type it
+                  here, and the phone is paired.
+                </p>
+                <div class="qr" />
+                <p class="link" />
+              </section>
             </div>
-            <div class="devices" />
-            <section class="install" hidden>
-              <h3>Install on this device</h3>
-              <p class="lead install-line" />
-              <JlButton class="install-now" icon="download" label="Install swcode" hidden />
-            </section>
-            <section class="notifications" hidden>
-              <h3>Notifications on this device</h3>
-              <p class="lead push-line" />
-              <p class="note push-problem" hidden />
-              <JlButton class="push" hidden />
-            </section>
-            <section class="reach">
-              <h3>Open it on a phone</h3>
-              <p class="lead">
-                Open this address on the phone (its camera reads the code). Its page shows a number: type it here,
-                and the phone is paired.
-              </p>
-              <div class="qr" />
-              <p class="link" />
-            </section>
           </JlTabPanel>
           <JlTabPanel name="connect" icon="plug" label="Connect a device">
-            <p class="lead">{CONNECT_PANEL_LEAD[inAndroidApp() ? 'phone' : 'app']}</p>
-            <div class="computers" />
-            <form>
-              <h3>Add a computer</h3>
-              <p class="lead">{CONNECT_LEAD}</p>
-              <JlField label="Name" hint="What this app calls that computer.">
-                <JlInput id="computer-name" autocomplete="off" />
-              </JlField>
-              <JlField class="address-field" label="Address">
-                <JlInput id="computer-address" autocomplete="off" />
-              </JlField>
-              <JlField label="Port" hint="Empty for 4500 over HTTP, or the link’s own over HTTPS.">
-                <JlInput id="computer-port" autocomplete="off" placeholder={DEFAULT_PORT} />
-              </JlField>
-              <JlAlert class="feedback" hidden />
-              <div class="actions">
-                <JlButton class="scan" icon="camera" label="Scan its address" hidden />
-                <JlButton class="add" type="submit" variant="primary" label="Get a number" />
-              </div>
-            </form>
+            <div class="panel-body">
+              <p class="lead">{CONNECT_PANEL_LEAD[inAndroidApp() ? 'phone' : 'app']}</p>
+              <div class="computers" />
+              <form>
+                <h3>Add a computer</h3>
+                <p class="lead">{CONNECT_LEAD}</p>
+                <JlField label="Name" hint="What this app calls that computer.">
+                  <JlInput id="computer-name" autocomplete="off" />
+                </JlField>
+                <JlField class="address-field" label="Address">
+                  <JlInput id="computer-address" autocomplete="off" />
+                </JlField>
+                <JlField label="Port" hint="Empty for 4500 over HTTP, or the link’s own over HTTPS.">
+                  <JlInput id="computer-port" autocomplete="off" placeholder={DEFAULT_PORT} />
+                </JlField>
+                <JlAlert class="feedback" hidden />
+                <div class="actions">
+                  <JlButton class="scan" icon="camera" label="Scan its address" hidden />
+                  <JlButton class="add" type="submit" variant="primary" label="Get a number" />
+                </div>
+              </form>
+            </div>
           </JlTabPanel>
         </JlTabs>
         <ScQrScanner />

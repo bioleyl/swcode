@@ -1,0 +1,45 @@
+:host {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--jl-space-5);
+  min-width: 0;
+}
+
+.sources {
+  display: flex;
+  gap: var(--jl-space-4);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jl-space-1);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--jl-ok);
+}
+
+.source[data-reachable="false"] .dot {
+  background: var(--jl-danger);
+}
+
+.state {
+  color: var(--jl-danger);
+}
+
+.sessions {
+  color: var(--jl-text-2);
+}
+
+/* The build, at the end of the row. */
+.version {
+  margin-left: auto;
+  font-family: var(--jl-font-mono);
+}

@@ -7,6 +7,7 @@ import { activityLine } from '../../lib/activity';
 import { keepingEnd } from '../../lib/follow-end';
 import { folderName } from '../../lib/format';
 import { atTop, fillsWindow, scrollAfterOlder } from '../../lib/history-window';
+import { problemText } from '../../lib/view/problem-text';
 import { ScMessage } from '../../molecules/sc-message';
 import { ScPassword } from '../../molecules/sc-password';
 import { ScPermission } from '../../molecules/sc-permission';
@@ -897,7 +898,7 @@ export class ScConversation extends ScElement {
             {fix}
           </div>
           <p class="warning-said">
-            {finding.said} Suggest: {finding.suggest}
+            {problemText(finding.said)} Suggest: {problemText(finding.suggest)}
           </p>
         </div>
       );

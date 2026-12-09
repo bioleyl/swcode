@@ -165,6 +165,15 @@ func firstOf[T any](items []T, limit int) []T {
 	return items
 }
 
+// architectureSaved tells the pages that the session's folder kept its structure anew; nil when nobody listens.
+func (s *Service) architectureSaved(session *live) func() {
+	if s.deps.ArchitectureSaved == nil {
+		return nil
+	}
+	path, host := session.meta.Workspace, session.meta.Host
+	return func() { s.deps.ArchitectureSaved(path, host) }
+}
+
 // checkArchitecture reads the project's structure again once a turn that changed files ended, and tells the person
 // and the model what the turn brought: the problems the analyses find now that they did not find before it, and that
 // nobody decided on. Nothing of a chat, of a project that turned the architecture off, of a turn that changed no file,
@@ -178,7 +187,7 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 	if len(turn.changed) == 0 || !ready.where.architecture || ready.where.host == nil || session.meta.Workspace == "" {
 		return
 	}
-	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace, Folder: s.deps.ArchitectureFolder, Place: session.meta.Host}
+	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace, Folder: s.deps.ArchitectureFolder, Place: session.meta.Host, Saved: s.architectureSaved(session)}
 	now := s.deps.Now()
 	ctx, stop := context.WithCancel(context.Background())
 	s.mu.Lock()
@@ -353,6 +362,7 @@ func (s *Service) hostFor(session *live, turn *runningTurn, ready prepared, sees
 		// Only the main agent's edits are told of what they bring: a subagent outlives the turn and keeps no decision.
 		Architecture:       architectureTurnOf(where.architecture),
 		ArchitectureFolder: s.deps.ArchitectureFolder,
+		ArchitectureSaved:  s.architectureSaved(session),
 		InTerminal: func(callID string, terminal protocol.Terminal) func(asks bool) {
 			s.mu.Lock()
 			s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})

@@ -34,6 +34,7 @@ sc-connect[hidden] {
 
 .top-brand {
   display: flex;
+  margin-right: auto;
   align-items: center;
   color: inherit;
   text-decoration: none;
@@ -47,22 +48,33 @@ jl-app-shell::part(main) {
   scrollbar-gutter: stable both-edges;
 }
 
-/* The main area: a problem of the whole app over the pages, which fill the rest. */
+/* The main area: the open sessions' tabs, a problem of the whole app, and the pages, which fill the rest. */
 .main {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   height: 100%;
 }
 
-/* In their own rows: a hidden alert takes no cell, and the pages would move up into its row, sized by content. */
-jl-alert {
+/* In their own rows: a hidden alert or strip takes no cell, and the pages would move up into its row. */
+jl-tab-strip {
   grid-row: 1;
+}
+
+/* A phone has no room for tabs: its Sessions tab lists what needs the person first. */
+@media (max-width: 720px) {
+  jl-tab-strip {
+    display: none;
+  }
+}
+
+jl-alert {
+  grid-row: 2;
   margin: var(--jl-space-3) var(--jl-space-4) 0;
 }
 
 /* The pages fill the main area: a session keeps its composer at the bottom and scrolls its conversation itself. */
 jl-page-outlet {
-  grid-row: 2;
+  grid-row: 3;
   height: 100%;
 }
 

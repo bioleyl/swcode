@@ -159,7 +159,6 @@ export class ScMessage extends ScElement {
     false,
     (pinned) => {
       this.reflect('pinned', pinned);
-      this._refs.pin.icon.set(pinned ? 'pin-off' : 'pin');
       this._refs.pin.hint.set(pinned ? UNPIN_HINT : PIN_HINT);
     },
     { attribute: 'pinned' }

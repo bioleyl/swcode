@@ -307,6 +307,34 @@ func (s *Service) SetNotifications(projectID string, on bool) string {
 	return ""
 }
 
+// SetColor gives the project's mark a colour of the computers' own; an empty one gives back the one picked from its id.
+func (s *Service) SetColor(projectID string, color protocol.ComputerColor) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == projectID })
+	if index < 0 {
+		return unknownProject
+	}
+	projects := append([]protocol.Project{}, s.projects...)
+	projects[index].Color = color
+	s.change(projects)
+	return ""
+}
+
+// SetPinned keeps the project among the pinned ones at the top of the nav, however long it has been quiet, or not.
+func (s *Service) SetPinned(projectID string, pinned bool) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == projectID })
+	if index < 0 {
+		return unknownProject
+	}
+	projects := append([]protocol.Project{}, s.projects...)
+	projects[index].Pinned = pinned
+	s.change(projects)
+	return ""
+}
+
 // SetArchitecture says whether the project's sessions are told of its structure and may read it: they are, and the
 // architecture report is theirs to ask for.
 func (s *Service) SetArchitecture(projectID string, on bool) string {

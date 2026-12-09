@@ -32,11 +32,9 @@ func TestTheArchitectureToolReportsAFolderOfTheProjectReadAsAWhole(t *testing.T)
 	f.put("go.mod", "module example.test\n\ngo 1.27\n")
 	f.put("main.go", "package main\n\nimport \"example.test/one/two\"\n\nvar _ = two.ID(0)\n")
 	f.put("one/two/two.go", "package two\n\ntype ID int\n")
-	f.put("lost/lost.go", "package lost\n\nvar X = 0\n")
-	store := structureOf(f.tc)
-	if err := store.Save(context.Background(), architecture.Kept{Choices: architecture.Choices{Chosen: map[string]bool{architecture.OrphanRule: true}}}); err != nil {
-		t.Fatal(err)
-	}
+	f.put("lost/lost.go", "package lost\n\nimport \"example.test/other\"\n\nvar X = other.X\n")
+	f.put("other/other.go", "package other\n\nvar X = 0\n")
+	forbid(t, f, "lost -> other")
 	got := f.call("architecture", `{"path":"one"}`)
 	if got.refused != "" {
 		t.Fatalf("refused: %s", got.refused)
@@ -44,21 +42,23 @@ func TestTheArchitectureToolReportsAFolderOfTheProjectReadAsAWhole(t *testing.T)
 	if !strings.Contains(got.Output, "Code health of one,") || !strings.Contains(got.Output, "- one/two: uses 0, used by 1") {
 		t.Fatalf("the report says:\n%s", got.Output)
 	}
-	// Read alone, one/two would have no user and be an orphan; the orphan outside the folder is not its report's.
-	if strings.Contains(got.Output, "orphan") || strings.Contains(got.Output, "lost") || strings.Contains(got.Output, "- .:") {
+	// The problem outside the folder is not its report's.
+	if strings.Contains(got.Output, "forbidden:") || strings.Contains(got.Output, "lost") || strings.Contains(got.Output, "- .:") {
 		t.Fatalf("the report of a folder went outside it, or read it alone:\n%s", got.Output)
 	}
-	if !strings.Contains(got.Output, "0 problems left") {
+	// A folder's count names the folder and the whole project's beside it: a folder's "0 left" read as the project's.
+	if !strings.Contains(got.Output, "0 problems left in one, by the analyses the project reads (1 in the whole project)") {
 		t.Fatalf("the report does not count what is left:\n%s", got.Output)
 	}
 	whole := f.call("architecture", "{}")
-	if !strings.Contains(whole.Output, "orphan:lost") || !strings.Contains(whole.Output, "1 problems left") {
+	if !strings.Contains(whole.Output, "forbidden:lost->other") || !strings.Contains(whole.Output, "1 problems left") {
 		t.Fatalf("the whole project's report says:\n%s", whole.Output)
 	}
 }
 
 func TestTheArchitectureToolSaysWhatChangedSinceItLastRead(t *testing.T) {
 	f := setUp(t)
+	forbid(t, f, "store -> web")
 	f.put("go.mod", "module example.test\n\ngo 1.27\n")
 	f.put("web/a.go", "package web\n\nimport \"example.test/store\"\n\nvar _ = store.ID\n")
 	f.put("store/b.go", "package store\n\nimport \"example.test/web\"\n\nvar _ = web.ID\n")
@@ -68,7 +68,26 @@ func TestTheArchitectureToolSaysWhatChangedSinceItLastRead(t *testing.T) {
 	f.put("store/b.go", "package store\n\nvar ID = 0\n")
 	again := f.call("architecture", "{}")
 	if !strings.Contains(again.Output, "0 problems left") || !strings.Contains(again.Output, "1 fixed, 0 new") {
-		t.Fatalf("the report does not say the circle was fixed:\n%s", again.Output)
+		t.Fatalf("the report does not say the problem was fixed:\n%s", again.Output)
+	}
+}
+
+func TestTheArchitectureToolExplainsAProblemByItsID(t *testing.T) {
+	f := setUp(t)
+	forbid(t, f, "store -> web")
+	f.put("go.mod", "module example.test\n\ngo 1.27\n")
+	f.put("web/a.go", "package web\n\nvar X = 0\n")
+	f.put("store/b.go", "package store\n\nimport \"example.test/web\"\n\nvar ID = web.X\n")
+	f.call("architecture", "{}")
+	got := f.call("architecture", `{"problem":"forbidden:store->web"}`)
+	if got.refused != "" {
+		t.Fatalf("refused: %s", got.refused)
+	}
+	if !strings.Contains(got.Output, "store reaches into web, which the project forbids.") || !strings.Contains(got.Output, "Suggest:") {
+		t.Fatalf("the explanation says:\n%s", got.Output)
+	}
+	if missing := f.call("architecture", `{"problem":"coupling:nothing+here"}`); !strings.Contains(missing.Output, "There is no problem") {
+		t.Fatalf("an unknown problem is not said to be unknown:\n%s", missing.Output)
 	}
 }
 
@@ -99,13 +118,31 @@ func TestAStructureAnOlderSwcodeKeptInTheProjectMovesToTheDaemon(t *testing.T) {
 	}
 }
 
-func TestTheArchitectureToolRefusesAFolderThatIsNotThere(t *testing.T) {
+func TestTheArchitectureToolRefusesAPathThatIsNotThere(t *testing.T) {
 	f := setUp(t)
-	f.refused("architecture", `{"path":"nope"}`, "is not a folder")
+	f.refused("architecture", `{"path":"nope"}`, "is not in the project")
+}
+
+func TestTheArchitectureToolReportsAFileOfTheProject(t *testing.T) {
+	f := setUp(t)
+	f.put("go.mod", "module example.test\n\ngo 1.27\n")
+	f.put("one/a.go", "package one\n\n"+decidingGo("busy", 20))
+	f.put("one/b.go", "package one\n\n"+decidingGo("other", 20))
+	got := f.call("architecture", `{"path":"one/a.go"}`)
+	if got.refused != "" {
+		t.Fatalf("refused: %s", got.refused)
+	}
+	if !strings.Contains(got.Output, "Code health of one/a.go,") || !strings.Contains(got.Output, "- one: uses 0") {
+		t.Fatalf("the report says:\n%s", got.Output)
+	}
+	if !strings.Contains(got.Output, "complexity:one/a.go:busy") || strings.Contains(got.Output, "complexity:one/b.go:other") {
+		t.Fatalf("the report of a file does not keep to its problems:\n%s", got.Output)
+	}
 }
 
 func TestTheArchitectureToolKeepsWhatItReadsAndWhatThePersonDecided(t *testing.T) {
 	f := setUp(t)
+	forbid(t, f, "store -> web")
 	f.put("go.mod", "module example.test\n\ngo 1.27\n")
 	f.put("web/a.go", "package web\n\nimport \"example.test/store\"\n\nvar _ = store.ID\n")
 	f.put("store/b.go", "package store\n\nimport \"example.test/web\"\n\nvar _ = web.ID\n")
@@ -113,8 +150,8 @@ func TestTheArchitectureToolKeepsWhatItReadsAndWhatThePersonDecided(t *testing.T
 	if got.refused != "" {
 		t.Fatalf("refused: %s", got.refused)
 	}
-	if !strings.Contains(got.Output, "use each other") {
-		t.Fatalf("the report does not say the circle:\n%s", got.Output)
+	if !strings.Contains(got.Output, "which the project forbids") {
+		t.Fatalf("the report does not say the forbidden dependency:\n%s", got.Output)
 	}
 	// The daemon keeps what was read, so the next session reads it without reading the code; nothing goes into the
 	// project.
@@ -138,13 +175,14 @@ func TestTheArchitectureToolKeepsWhatItReadsAndWhatThePersonDecided(t *testing.T
 	}
 	// A problem decided on is counted, not listed again.
 	again := f.call("architecture", "{}")
-	if strings.Contains(again.Output, "use each other") || !strings.Contains(again.Output, "0 problems left, by the analyses the project reads; 1 accepted.") {
+	if strings.Contains(again.Output, "which the project forbids") || !strings.Contains(again.Output, "0 problems left in the whole project, by the analyses it reads; 1 accepted.") {
 		t.Fatalf("the report does not keep to what the person decided:\n%s", again.Output)
 	}
 }
 
 func TestTheAcceptProblemToolKeepsAProblemAcceptedWithItsReason(t *testing.T) {
 	f := setUp(t)
+	forbid(t, f, "store -> web")
 	f.put("go.mod", "module example.test\n\ngo 1.27\n")
 	f.put("web/a.go", "package web\n\nimport \"example.test/store\"\n\nvar _ = store.ID\n")
 	f.put("store/b.go", "package store\n\nimport \"example.test/web\"\n\nvar _ = web.ID\n")
@@ -158,7 +196,7 @@ func TestTheAcceptProblemToolKeepsAProblemAcceptedWithItsReason(t *testing.T) {
 		t.Fatal("the project keeps no problem to accept")
 	}
 	problem := stored.Problems()[0]
-	got := f.call("acceptproblem", `{"problemId":"`+problem.ID+`","reason":"the two packages are one thing"}`)
+	got := f.call("acceptproblem", `{"problemId":"`+problem.ID+`","reason":"the store may draw the web's ids"}`)
 	if got.refused != "" {
 		t.Fatalf("refused: %s", got.refused)
 	}
@@ -166,7 +204,7 @@ func TestTheAcceptProblemToolKeepsAProblemAcceptedWithItsReason(t *testing.T) {
 		t.Fatalf("the answer says:\n%s", got.Output)
 	}
 	keptAgain, _ := store.Load(context.Background())
-	if keptAgain.Decisions[problem.ID] != architecture.Accepted || keptAgain.Reasons[problem.ID] != "the two packages are one thing" {
+	if keptAgain.Decisions[problem.ID] != architecture.Accepted || keptAgain.Reasons[problem.ID] != "the store may draw the web's ids" {
 		t.Fatalf("the project keeps %v and %v", keptAgain.Decisions, keptAgain.Reasons)
 	}
 	// The person sees which problems the agent let go.
@@ -262,4 +300,13 @@ func TestAnEditSaysNothingOfTheArchitectureWhereTheProjectDoesNotReadIt(t *testi
 func jsonText(text string) string {
 	data, _ := json.Marshal(text)
 	return string(data)
+}
+
+// forbid has the project forbid one dependency, `from -> to`: a problem a test's few folders can make.
+func forbid(t *testing.T, f *fixture, rule string) {
+	t.Helper()
+	choices := architecture.Choices{Forbidden: []string{rule}}
+	if err := structureOf(f.tc).Save(context.Background(), architecture.Kept{Choices: choices}); err != nil {
+		t.Fatal(err)
+	}
 }

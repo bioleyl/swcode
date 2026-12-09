@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
   Circle,
   CircleAlert,
   CircleArrowUp,
@@ -109,6 +111,8 @@ const ICONS = {
   'chevron-down': ChevronDown,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
+  'chevrons-down': ChevronsDown,
+  'chevrons-up': ChevronsUp,
   circle: Circle,
   'circle-alert': CircleAlert,
   // A newer version of swcode, to install.

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { SessionDefaultsSchema } from './choices.schema.js';
+import { ComputerColorSchema } from './desktop.schema.js';
 
 /** Where a folder is: this computer, a WSL distribution of it, or a machine reached over SSH. */
 export const HostRefSchema = z.discriminatedUnion('kind', [
@@ -91,6 +92,8 @@ export const ProjectSchema = z.object({
   allowed: ProjectAllowedSchema.optional(),
   // Whether its sessions are told of the project's structure and may read it: they are, unless turned off here.
   architectureOff: z.boolean().optional(),
+  // The colour of its mark in the nav and its tabs, one of the computers' colours; one picked from its id when left out.
+  color: ComputerColorSchema.optional(),
   createdAt: z.iso.datetime(),
   // What its new sessions start with; the app's own defaults when it has none.
   defaults: SessionDefaultsSchema.optional(),
@@ -102,6 +105,8 @@ export const ProjectSchema = z.object({
   // decides for it.
   notificationsOff: z.boolean().optional(),
   path: z.string(),
+  // Kept among the pinned projects at the top of the nav, however long it has been quiet.
+  pinned: z.boolean().optional(),
   // Its sessions' commands run in a sandbox where its host can make one, unless turned off here.
   sandboxOff: z.boolean().optional(),
   // The sessions it starts by itself, each on its prompt at its time.

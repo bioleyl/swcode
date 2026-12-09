@@ -9,7 +9,7 @@ import styles from './sc-project-sandbox.css?inline';
 import type { Project, SandboxView } from '../../../../shared/protocol/project.schema';
 
 const NOTE =
-  'What this folder may do in your name. Its AGENTS.md and its own skills are instructions the agent follows as yours: they are given to it only once you trust the folder. In a sandbox, the agent’s commands write only in the project’s folder, its scratch folder and a /tmp of their own, and never see your keys (~/.ssh, cloud and git credentials): a command that needs more asks first, even in a session that runs everything.';
+  'What this folder may do in your name. In a sandbox, commands write only in the project’s folder and never see your keys; one that needs more asks first.';
 const UNREACHABLE = 'The daemon did not answer.';
 const TRUST_NOTE = 'Give its AGENTS.md and its skills to the agent.';
 const SANDBOX_NOTES = {

@@ -8,17 +8,6 @@ import (
 	"strings"
 )
 
-// fileCircleProblems are the groups of files that use each other: the same circle the folders make, read file by file.
-func fileCircleProblems(facts Facts, _ Choices) []Problem {
-	found := []Problem{}
-	for _, group := range facts.FileCircles {
-		found = append(found, problem(FileCircleRule, strings.Join(group, "+"),
-			fmt.Sprintf("%s use each other, so neither can be read on its own.", names(group)),
-			"Move what they share into a file of its own that both of them may use, or let one of them own the part the other reaches for."))
-	}
-	return found
-}
-
 // complexProblems are the functions that make many decisions.
 func complexProblems(facts Facts, choices Choices) []Problem {
 	found := []Problem{}
@@ -92,9 +81,13 @@ func hotspotProblems(facts Facts, choices Choices) []Problem {
 	})
 	found := []Problem{}
 	for _, file := range hotspots {
-		found = append(found, problem(HotspotRule, file.Path,
-			fmt.Sprintf("%s changed in %d commits and its functions make %d decisions: every change there is risky.", quote(file.Path), file.Changes, file.Points),
-			"Split it by what changes together, and test the parts that change most."))
+		said := fmt.Sprintf("%s changed in %d commits and its functions make %d decisions: every change there is risky.", quote(file.Path), file.Changes, file.Points)
+		suggest := "Split it by what changes together, and test the parts that change most."
+		if file.Untested {
+			said = fmt.Sprintf("%s changed in %d commits, its functions make %d decisions, and no test imports it: every change there is risky, and no unit test tells when one breaks it.", quote(file.Path), file.Changes, file.Points)
+			suggest = "Test it first, where it changes most; then split it by what changes together."
+		}
+		found = append(found, problem(HotspotRule, file.Path, said, suggest))
 	}
 	return found
 }

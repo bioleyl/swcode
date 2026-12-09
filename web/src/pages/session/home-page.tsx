@@ -17,6 +17,7 @@ import { daemon, daemonBus } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
 import { presetChoices, presetsBus } from '../../services/presets';
 import {
+  architectureBus,
   decideArchitecture,
   fixArchitectureProblem,
   keptArchitecture,
@@ -25,7 +26,7 @@ import {
 import { allProjects, askForProject, findProject, projectListBus } from '../../services/project-list';
 import { foundSkills, projectSkillsBus, readProjectSkills } from '../../services/project-skills';
 import { allSessions, sessionListBus } from '../../services/session-list';
-import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../../services/side-panel';
+import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelChoice } from '../../services/side-panel';
 import { workflowsBus, workflowsFor } from '../../services/workflows';
 import styles from './home-page.css?inline';
 
@@ -157,6 +158,11 @@ export class HomePage extends ScElement {
     this.onBus(presetsBus, 'changed', () => this.renderProjects());
     this.onBus(workflowsBus, 'changed', () => this.renderChoices());
     this.onBus(projectSkillsBus, 'changed', () => this.renderSkills());
+    this.onBus(architectureBus, 'changed', (projectId) => {
+      if (this.chosenProject()?.id === projectId) {
+        this.showArchitecture(keptArchitecture(projectId));
+      }
+    });
     this.onBus(daemonBus, 'message', (message) => {
       if (message.type !== 'problem') {
         return;
@@ -363,7 +369,7 @@ export class HomePage extends ScElement {
       drawer.open.get() ? drawer.close() : drawer.show();
       return;
     }
-    this.showPanel(!sidePanelOpen());
+    this.showPanel(!(sidePanelChoice() ?? false));
   }
 
   /** The panel stands beside a wide page and slides over a narrow one, from its button. */
@@ -371,13 +377,13 @@ export class HomePage extends ScElement {
     const query = window.matchMedia(SIDE_PANEL_NARROW);
     this._panelNarrow = query.matches;
     this.placePanel();
-    this.renderPanel(sidePanelOpen());
+    this.renderPanel(sidePanelChoice() ?? false);
     query.addEventListener(
       'change',
       (event) => {
         this._panelNarrow = event.matches;
         this.placePanel();
-        this.renderPanel(sidePanelOpen());
+        this.renderPanel(sidePanelChoice() ?? false);
       },
       { signal: this.killSignal }
     );

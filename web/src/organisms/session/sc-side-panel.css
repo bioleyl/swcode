@@ -1,24 +1,76 @@
 :host {
   display: flex;
   flex-direction: column;
-  padding: 4px 20px 20px;
+  gap: var(--jl-space-3);
+  padding: var(--jl-space-4);
   border-left: 1px solid var(--jl-line);
+  background: var(--jl-surface-2);
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
 
-/*
- * Each part is a disclosure of jlib's, and its own hairline tells it from the next: the panel keeps no gap of its
- * own between them.
- */
-.body {
+/* The summary, always shown: the context's ring beside what one glances at. Cards on the panel's soft ground. */
+.summary,
+.part {
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-md);
+  background: var(--jl-surface);
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--jl-space-3);
+  padding: var(--jl-space-3);
+}
+
+.ring {
+  flex: none;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.facts p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-line,
+.git {
+  color: var(--jl-text-2);
+  font-size: 12px;
+}
+
+/* One part at a time, under the segments that pick it. */
+.part {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: var(--jl-space-3);
 }
 
-.subagents,
-.servers {
+.background {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: var(--jl-space-2);
+  border-top: 1px solid var(--jl-line);
+}
+
+.none {
+  margin: 0;
+  color: var(--jl-muted);
+  font-size: 12px;
+}
+
+.subagents {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -52,8 +104,6 @@
   color: var(--jl-text-2);
 }
 
-.agent,
-.server,
 /* A problem: the analysis that found it, what it says, and the two things the person may do about it. */
 .problem {
   display: flex;
@@ -79,20 +129,13 @@
 .problem .said {
   font-size: 13px;
   color: var(--jl-text);
-  overflow-wrap: anywhere;
-}
-
-.problem .reason {
-  font-size: 12px;
-  font-style: italic;
-  color: var(--jl-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .problem .suggest {
   font-size: 12px;
   color: var(--jl-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .problem .acts {
@@ -101,6 +144,9 @@
 }
 
 .agent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 2px 6px;
   border-radius: var(--jl-radius-sm);
 }
@@ -145,14 +191,6 @@ button.agent:hover {
 }
 
 .agent[data-state="failed"] .dot {
-  background: var(--jl-danger);
-}
-
-.server[data-reachable="true"] .dot {
-  background: var(--jl-brand);
-}
-
-.server[data-reachable="false"] .dot {
   background: var(--jl-danger);
 }
 
@@ -215,8 +253,7 @@ button.agent:hover {
   color: var(--jl-muted);
 }
 
-.activity,
-.address {
+.activity {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -226,41 +263,9 @@ button.agent:hover {
 
 .of,
 .speed,
-.servers-note,
 .when {
   font-size: 12px;
   color: var(--jl-muted);
-}
-
-/* Whether the llm-server answers, at the end of its row: quiet when it does. */
-.state {
-  flex: none;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--jl-muted);
-}
-
-.server[data-reachable="false"] .state {
-  color: var(--jl-danger);
-}
-
-.address {
-  font-family: var(--jl-font-mono);
-  font-size: 12px;
-}
-
-/* The build at the bottom, to tell which one runs: its version and commit. */
-.version {
-  margin-top: auto;
-  padding-top: 16px;
-  font-family: var(--jl-font-mono);
-  font-size: 11px;
-  color: var(--jl-muted);
-  overflow-wrap: anywhere;
-}
-
-.version:empty {
-  display: none;
 }
 
 .terminals {
@@ -323,4 +328,11 @@ button.agent:hover {
 /* jlib's base styles already hide `[hidden]` with `!important`; this is the rule the app's components keep. */
 [hidden] {
   display: none;
+}
+/* A path in a Code health sentence: code that breaks after a slash (problemText's <wbr>), mid-name only when one name outgrows the line. */
+code.path {
+  font-family: var(--jl-font-mono);
+  font-size: 0.92em;
+  overflow-wrap: break-word;
+  word-break: normal;
 }

@@ -81,7 +81,7 @@ func (a *App) architectureRoutes(mux *http.ServeMux) {
 func (a *App) architectureOf(ctx context.Context, project protocol.Project, again bool) protocol.ArchitectureView {
 	store := a.structureOf(project)
 	stored, hasStored := store.Load(ctx)
-	if hasStored && !again {
+	if hasStored && !again && !stored.Stale() {
 		return viewOf(stored)
 	}
 	kept, err := store.Read(ctx, time.Now())
@@ -208,7 +208,7 @@ func validThreshold(limit architecture.Limit, value float64) bool {
 func viewOf(stored architecture.Kept) protocol.ArchitectureView {
 	view := protocol.ArchitectureView{
 		Folders: foldersOf(stored), Forbidden: stored.Choices.Forbidden, Layers: stored.Choices.Layers, More: stored.More(),
-		Problems: problemsOf(stored), Rules: rulesOf(stored.Choices), Read: stored.Read, Skipped: stored.Skipped,
+		Problems: problemsOf(stored), Rules: rulesOf(stored), Read: stored.Read, Skipped: stored.Skipped,
 		Thresholds: thresholdsOf(stored.Choices),
 	}
 	if !stored.Derived.IsZero() {
@@ -227,26 +227,11 @@ func foldersOf(stored architecture.Kept) []protocol.ArchitectureFolder {
 	return folders
 }
 
-// problemsOf is what the analyses found, with what the person made of each. An accepted problem beyond the report's
-// cap is listed too, so the Accepted problems tab can show it.
+// problemsOf is what the analyses found, with what the person made of each: every undecided problem up to the page's
+// cap, and every accepted one, so the Code health tab and the side panel count the same list.
 func problemsOf(stored architecture.Kept) []protocol.ArchitectureProblem {
 	problems := []protocol.ArchitectureProblem{}
-	listed := map[string]bool{}
-	for _, problem := range stored.Problems() {
-		listed[problem.ID] = true
-		problems = append(problems, problemViewOf(stored, problem))
-	}
-	extra := []architecture.Problem{}
-	for id := range stored.Decisions {
-		if listed[id] {
-			continue
-		}
-		if problem, found := stored.FindProblem(id); found {
-			extra = append(extra, problem)
-		}
-	}
-	slices.SortFunc(extra, func(a, b architecture.Problem) int { return strings.Compare(a.ID, b.ID) })
-	for _, problem := range extra {
+	for _, problem := range stored.Shown() {
 		problems = append(problems, problemViewOf(stored, problem))
 	}
 	return problems
@@ -275,10 +260,13 @@ func problemViewOf(stored architecture.Kept, problem architecture.Problem) proto
 }
 
 // rulesOf is the catalogue, each analysis with whether the project reads it.
-func rulesOf(choices architecture.Choices) []protocol.ArchitectureRule {
+func rulesOf(stored architecture.Kept) []protocol.ArchitectureRule {
 	rules := []protocol.ArchitectureRule{}
 	for _, rule := range architecture.Rules() {
-		rules = append(rules, protocol.ArchitectureRule{ID: rule.ID, Label: rule.Label, Said: rule.Said, On: choices.On(rule.ID)})
+		rules = append(rules, protocol.ArchitectureRule{
+			Found: stored.Found(rule.ID), ID: rule.ID, Label: rule.Label, On: stored.Choices.On(rule.ID),
+			Recommended: architecture.Recommended(rule.ID), Said: rule.Said,
+		})
 	}
 	return rules
 }
@@ -289,7 +277,7 @@ func thresholdsOf(choices architecture.Choices) []protocol.ArchitectureThreshold
 	for _, limit := range architecture.Limits() {
 		thresholds = append(thresholds, protocol.ArchitectureThreshold{
 			Default: limit.Default, ID: limit.ID, Label: limit.Label, Said: limit.Said,
-			Value: choices.Limit(limit.ID), Whole: limit.Whole,
+			Rule: limit.Rule, Value: choices.Limit(limit.ID), Whole: limit.Whole,
 		})
 	}
 	return thresholds
@@ -297,5 +285,18 @@ func thresholdsOf(choices architecture.Choices) []protocol.ArchitectureThreshold
 
 // structureOf is where a project keeps its structure: the daemon's own folder, by the project's host and folder.
 func (a *App) structureOf(project protocol.Project) architecture.Store {
-	return architecture.Store{Host: a.hosts.HostOf(project.Host), Workspace: project.Path, Folder: a.architectureFolder, Place: project.Host}
+	return architecture.Store{
+		Host: a.hosts.HostOf(project.Host), Workspace: project.Path, Folder: a.architectureFolder, Place: project.Host,
+		Saved: func() { a.architectureSaved(project.Path, project.Host) },
+	}
+}
+
+// architectureSaved tells every page that a project kept its structure anew, so a side panel or a Code health tab
+// showing it reads it again: a turn's fix, an acceptance, or the agent's own read changes the counts it shows.
+func (a *App) architectureSaved(path string, host protocol.HostRef) {
+	project, found := a.Projects.Find(path, host)
+	if !found || a.hub == nil {
+		return
+	}
+	a.hub.broadcast(protocol.ServerMessage{Value: protocol.ServerMessageArchitectureChanged{ProjectID: project.ID}})
 }

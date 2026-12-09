@@ -18,26 +18,31 @@ import (
 const codeHealthName = "codehealth"
 
 type architectureInput struct {
-	// Path is the folder to report on; the whole project when it is empty.
+	// Path is the folder or file to report on; the whole project when it is empty.
 	Path string `json:"path"`
+	// Problem is a problem's id to explain in place of the report: the commits that changed it and, for two files that
+	// change together, how they are joined and the imports of each step.
+	Problem string `json:"problem"`
 }
 
 // architectureTool reads the project's structure from its code and keeps it, so the agent follows the structure the
 // project has rather than inventing one, and the decisions the person made of what could change are not lost.
 var architectureTool = Define(Spec[architectureInput]{
 	Check: func(ctx context.Context, input architectureInput, tc *Context) Check {
-		folder, problem := resolveTarget(ctx, tc, orHere(input.Path))
+		target, problem := resolveTarget(ctx, tc, orHere(input.Path))
 		if problem != "" {
 			return Refuse(problem)
 		}
-		if info, err := tc.Host.FileInfo(ctx, folder); err != nil || info.Kind != hosts.KindDirectory {
-			return Refuse(orHere(input.Path) + " is not a folder.")
+		info, err := tc.Host.FileInfo(ctx, target)
+		if err != nil || info.Kind == hosts.KindMissing {
+			return Refuse(orHere(input.Path) + " is not in the project.")
 		}
+		file := info.Kind != hosts.KindDirectory
 		return Ready(func(ctx context.Context) Outcome {
 			store := structureOf(tc)
 			before, had := store.Load(ctx)
-			// The whole project is read whatever folder is asked about: a folder read alone has no users outside it,
-			// and its parts would read as orphans and its folders as unstable.
+			// The whole project is read whatever folder or file is asked about: a folder read alone has no users
+			// outside it, and its history no partners.
 			report, err := architecture.Scan(ctx, tc.Host, architecture.ScanOptions{
 				Workspace: tc.Workspace, Folder: tc.Workspace, Choices: before.Choices,
 			})
@@ -45,27 +50,34 @@ var architectureTool = Define(Spec[architectureInput]{
 				return Failure(err.Error(), "failed")
 			}
 			kept := architecture.Keep(report, before, time.Now())
-			relative := WorkspacePath(tc.Host.Paths(), tc.Workspace, folder)
+			if id := strings.TrimSpace(input.Problem); id != "" {
+				return explained(ctx, store, kept, report, id)
+			}
+			relative := WorkspacePath(tc.Host.Paths(), tc.Workspace, target)
 			within := relative
 			if within == hereName {
 				within = ""
 			}
-			output := kept.Text(architecture.Scope{Root: reportName(relative), Within: within, Before: before, Had: had})
+			output := kept.Text(architecture.Scope{Root: reportName(relative), Within: within, File: file, Before: before, Had: had})
 			if err := store.Save(ctx, kept); err != nil {
 				output += "\n[the structure could not be kept: " + err.Error() + "]"
 			}
 			return Outcome{Display: Text(output), Meta: counted(len(report.Folders), "folder", "folders"), OK: true, Output: output}
 		}, nil)
 	},
-	Description: "Reads the project’s structure from its code and keeps it: which folder reaches into which, by the imports its source files make. It lists the folders and what each uses, how many problems are left and what changed since it was last read, and the problems to look at first, each with its id and what could be done about it. With a path, the whole project is still read, and the report keeps to that folder. Use it before you add a folder or make one folder reach into another, so you follow the structure the project has and the decisions it keeps rather than inventing one.",
+	Description: "Reads the project’s structure from its code and keeps it: which folder reaches into which, by the imports its source files make. It lists the folders and what each uses, how many problems are left and what changed since it was last read, and the problems to look at first, each with its id and what could be done about it. With a path (a folder or a file), the whole project is still read, and the report keeps to the problems of that folder or file. With a problem's id, it explains that problem instead: the latest commits that changed it, with what else each changed, so you see which change keeps landing there; and for two files that keep changing together, each way one reaches the other and the imports (file and line) of every step. Use it before you add a folder or make one folder reach into another, so you follow the structure the project has and the decisions it keeps rather than inventing one.",
 	Input: Object(
-		Optional("path", searchRoot.Describe("A folder of the project to report on; the whole project when left out.")),
+		Optional("path", searchRoot.Describe("A folder or a file of the project to report on; the whole project when left out.")),
+		Optional("problem", String().Describe("A problem's id, as the report prints it, to explain in place of the report.")),
 	),
 	// The model calls it by what it checks; the app and the sessions' events keep the tool's first name.
 	Function: codeHealthName,
 	Name:     protocol.ToolNameArchitecture,
 	Subject:  reads[architectureInput],
 	Summarize: func(input architectureInput) string {
+		if input.Problem != "" {
+			return input.Problem
+		}
 		if input.Path == "" {
 			return "the project"
 		}
@@ -73,9 +85,22 @@ var architectureTool = Define(Spec[architectureInput]{
 	},
 })
 
+// explained is one problem's explanation, from the imports the scan just read, the scan kept as any other.
+func explained(ctx context.Context, store architecture.Store, kept architecture.Kept, report architecture.Facts, id string) Outcome {
+	problem, found := kept.FindProblem(id)
+	if !found {
+		return Failure(fmt.Sprintf("There is no problem %q among what the project's analyses find now: call codehealth without a problem for the current ids.", id), "not found")
+	}
+	output := report.Explain(problem)
+	if err := store.Save(ctx, kept); err != nil {
+		output += "\n[the structure could not be kept: " + err.Error() + "]"
+	}
+	return Outcome{Display: Text(output), Meta: architecture.Label(problem.Rule), OK: true, Output: output}
+}
+
 // structureOf is where the session's project keeps its structure: the daemon's folder, by its host and folder.
 func structureOf(tc *Context) architecture.Store {
-	return architecture.Store{Host: tc.Host, Workspace: tc.Workspace, Folder: tc.ArchitectureFolder, Place: tc.HostRef}
+	return architecture.Store{Host: tc.Host, Workspace: tc.Workspace, Folder: tc.ArchitectureFolder, Place: tc.HostRef, Saved: tc.ArchitectureSaved}
 }
 
 // reportName is the folder as the report names it: the project's own folder is "the project".
@@ -175,7 +200,7 @@ func (t *ArchitectureTurn) note(change architecture.EditChange) string {
 }
 
 // architectureNote is what an edit's result tells the model of what the edit did to the problems: a function it
-// pushed past a threshold, an import that makes a circle or goes against the project's rules, and how many it fixed.
+// pushed past a threshold, an import that goes against the project's rules, and how many it fixed.
 // Nothing where the project does not read its architecture, or for a file outside the workspace.
 func architectureNote(ctx context.Context, tc *Context, path, before, after string) string {
 	if tc.Architecture == nil || tc.Workspace == "" {

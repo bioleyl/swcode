@@ -5,32 +5,26 @@ import (
 	"strings"
 )
 
-// The analyses, by their id. Each is one way of reading the same code: what it looks for is what the project's page
-// says of it, and what it finds is a problem the person decides on.
+// The analyses, by their id. Each reads a fact that costs something on its own: code that keeps changing together,
+// files that cannot load without each other, a file both complex and often changed, a function hard to read, a copy,
+// the rules the person declared. Which folder uses which explains a problem and finds none by itself: a folder that
+// reaches far may cost nothing. A circle of files that use each other is the one shape of the graph that costs on its
+// own, read file by file: none of its files is read, changed or tested alone. Imports of types count.
 const (
-	CircleRule      = "circle"
-	FileCircleRule  = "file-circle"
-	InstabilityRule = "instability"
-	HubRule         = "hub"
-	LayeringRule    = "layering"
-	OrphanRule      = "orphan"
-	ChainRule       = "chain"
-	TwinRule        = "twin"
-	SizeRule        = "size"
-	UntestedRule    = "untested"
-	ComplexityRule  = "complexity"
-	LongRule        = "long"
-	ParameterRule   = "parameters"
-	NestRule        = "nesting"
-	CouplingRule    = "coupling"
-	HotspotRule     = "hotspot"
-	CloneRule       = "clone"
-	KnowledgeRule   = "knowledge"
-	StableRule      = "stable"
-	ForbiddenRule   = "forbidden"
+	CouplingRule   = "coupling"
+	FileCircleRule = "file-circle"
+	HotspotRule    = "hotspot"
+	LayeringRule   = "layering"
+	ForbiddenRule  = "forbidden"
+	ComplexityRule = "complexity"
+	LongRule       = "long"
+	ParameterRule  = "parameters"
+	NestRule       = "nesting"
+	CloneRule      = "clone"
+	KnowledgeRule  = "knowledge"
 )
 
-// Rule is one of the analyses the scan makes of a project's structure.
+// Rule is one of the analyses the scan makes of a project.
 type Rule struct {
 	// ID names the analysis, and is what a problem says it broke.
 	ID string `json:"id"`
@@ -42,30 +36,22 @@ type Rule struct {
 
 // rules are the analyses, in the order the project's page lists them.
 var rules = []Rule{
-	{CircleRule, "Circles", "Folders that use each other, so none of them can be read or changed on its own."},
-	{FileCircleRule, "Circles between files", "The same, file by file: two files that use each other."},
-	{InstabilityRule, "Instability", "A folder many others use that reaches into many of its own: it moves whenever anything it uses moves."},
-	{HubRule, "Hubs", "A folder that reaches into too many others: a change in any of them touches it."},
+	{CouplingRule, "Files that change together", "Two files in different folders that change in the same commit most of the time, though neither only uses the other: they use each other, or the same thing is written in both."},
+	{FileCircleRule, "Files that use each other", "Files that import each other, directly or through others, types included: none of them can be read, changed or tested without all the others."},
+	{HotspotRule, "Hotspots", "A file that changes often and makes many decisions: every change there is risky."},
 	{LayeringRule, "Layers", "An import that goes against the order of the layers the project declares."},
-	{OrphanRule, "Orphans", "A folder nothing reaches into and that is no entry point: dead code, or a part with no way in."},
-	{ChainRule, "Long chains", "A folder that depends on many others, through what it uses and what those use: a change in any of them can reach it."},
-	{TwinRule, "Near-twins", "Two folders that reach into almost the same folders: one of them, or both, could go."},
-	{SizeRule, "Big folders", "A folder that holds a lot of source: a part that is really several."},
-	{UntestedRule, "Untested folders", "A folder that holds source files and no test of its own."},
+	{ForbiddenRule, "Forbidden dependencies", "A folder that reaches into another the project forbade."},
 	{ComplexityRule, "Complex functions", "A function that makes many decisions: hard to read, and hard to change."},
 	{LongRule, "Long functions", "A function that runs past a screenful: hard to hold in mind, and hard to test."},
 	{ParameterRule, "Many parameters", "A function that asks for a lot of values at once: its callers must know too much of it."},
 	{NestRule, "Deep nesting", "A function nested inside its own branches: hard to follow, and easy to break."},
-	{CouplingRule, "Folders that change together", "Two folders that change in the same commit again and again: they are one part, or they belong together."},
-	{HotspotRule, "Hotspots", "A file that changes often and makes many decisions: every change there is risky."},
 	{CloneRule, "Clones", "Functions that hold the same code: a change in one must be made in all of them."},
 	{KnowledgeRule, "Knowledge concentration", "A file one person changes again and again: only they know it."},
-	{StableRule, "Stable → unstable", "A stable folder that reaches into an unstable one: it moves whenever the unstable one moves."},
-	{ForbiddenRule, "Forbidden dependencies", "A folder that reaches into another the project forbade."},
 }
 
-// startsOn are the analyses a project reads before it makes a choice of its own.
-var startsOn = []string{CircleRule, InstabilityRule, HubRule, ComplexityRule}
+// startsOn are the analyses a project reads before it makes a choice of its own. Layers and forbidden dependencies
+// find nothing until the project declares them.
+var startsOn = []string{CouplingRule, FileCircleRule, HotspotRule, LayeringRule, ForbiddenRule, ComplexityRule}
 
 // Choices is what a project made of the analyses: which it reads, and the order of the layers the layering analysis
 // reads against. An analysis the project made no choice of is the one it starts on.
@@ -82,6 +68,9 @@ type Choices struct {
 	// the default in report.go.
 	Thresholds map[string]float64 `json:"thresholds,omitempty"`
 }
+
+// Recommended tells whether an analysis is one a project starts on: the page's Recommended set.
+func Recommended(rule string) bool { return slices.Contains(startsOn, rule) }
 
 // Rules are every analysis there is, in the order the project's page lists them.
 func Rules() []Rule { return slices.Clone(rules) }

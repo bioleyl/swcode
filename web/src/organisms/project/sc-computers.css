@@ -9,6 +9,14 @@
   max-width: var(--jl-page-form);
 }
 
+/* A panel's parts, spaced apart: what it is, the warning, the pairing, the devices and the sections below. */
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-5);
+  padding-top: var(--jl-space-5);
+}
+
 .lead {
   font-size: var(--jl-font-md);
   color: var(--jl-text-2);

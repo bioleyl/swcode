@@ -61,6 +61,9 @@ type Kept struct {
 	Facts
 	// Derived is when the code was read.
 	Derived time.Time `json:"derived"`
+	// Analyses is the version of the analyses that read it: a report an older one kept lacks the facts a newer one
+	// reads (0 for every report kept before the version was).
+	Analyses int `json:"analyses,omitempty"`
 	// Decisions are what the person made of each problem, by its id; one whose problem is gone is dropped.
 	Decisions map[string]Decision `json:"decisions"`
 	// Reasons say why the person accepted a problem, by its id.
@@ -72,6 +75,13 @@ type Kept struct {
 	// declares.
 	Choices Choices `json:"choices"`
 }
+
+// AnalysesVersion is raised whenever the scan reads a fact it did not read before, or reads one differently: the
+// page's report is read again once, rather than showing a newer analysis finding nothing. 1: the circles of files.
+const AnalysesVersion = 1
+
+// Stale tells whether an older version of the analyses read the report: what the newer one reads is not in it.
+func (k Kept) Stale() bool { return k.Analyses < AnalysesVersion }
 
 // Problems are what the structure does that is worth a decision, by the analyses the project reads.
 func (k Kept) Problems() []Problem { return k.Facts.problems(k.Choices) }
@@ -87,8 +97,23 @@ func (k Kept) FindProblem(id string) (Problem, bool) {
 	return Problem{}, false
 }
 
-// More tells whether the structure has more problems than the report lists.
-func (k Kept) More() bool { return len(k.Facts.listedProblems(k.Choices)) > listedProblems }
+// Shown are the problems the page lists: every one the analyses find, the undecided first, up to shownProblems
+// undecided ones, and every accepted one whatever its place. The page counts what it lists, so listing fewer than the
+// analyses find made the side panel say 12 where the Code health tab said 23.
+func (k Kept) Shown() []Problem {
+	all := k.Facts.allProblems(k.Choices)
+	open := k.undecided(all)
+	shown := open[:min(len(open), shownProblems)]
+	for _, problem := range all {
+		if _, made := k.decidedID(problem); made {
+			shown = append(shown, problem)
+		}
+	}
+	return shown
+}
+
+// More tells whether the analyses find more undecided problems than the page lists.
+func (k Kept) More() bool { return len(k.undecided(k.Facts.allProblems(k.Choices))) > shownProblems }
 
 // Accept keeps a problem accepted, with why and who accepted it.
 func (k *Kept) Accept(id, reason string, by Acceptor) {
@@ -124,6 +149,10 @@ func (k Kept) Acceptor(id string) Acceptor {
 // NewSince are the undecided problems the structure has now and did not have when before was kept: what a change
 // made between the two scans brought.
 func (k Kept) NewSince(before Kept) []Problem {
+	if before.Stale() {
+		// Older analyses read before: what the newer ones find was not brought by the change.
+		return []Problem{}
+	}
 	known := seenIn(before.Facts.allProblems(before.Choices))
 	found := []Problem{}
 	for _, problem := range k.undecided(k.Facts.allProblems(k.Choices)) {
@@ -133,9 +162,6 @@ func (k Kept) NewSince(before Kept) []Problem {
 	}
 	return found
 }
-
-// Undecided are the problems the person has not made a decision on: what a turn's end tells them of.
-func (k Kept) Undecided() []Problem { return k.undecided(k.Problems()) }
 
 // undecided are the problems of a list the person has not made a decision on.
 func (k Kept) undecided(problems []Problem) []Problem {
@@ -155,7 +181,7 @@ func Label(rule string) string { return labels[rule] }
 // Keep is what the scan read, with the decisions the person made of the problems that are still there.
 // A decision kept under the id an older scan gave the problem moves to its id now.
 func Keep(facts Facts, before Kept, now time.Time) Kept {
-	kept := Kept{Facts: facts, Derived: now, Decisions: map[string]Decision{}, Choices: before.Choices}
+	kept := Kept{Facts: facts, Derived: now, Analyses: AnalysesVersion, Decisions: map[string]Decision{}, Choices: before.Choices}
 	for _, problem := range facts.allProblems(before.Choices) {
 		decided, made := before.decidedID(problem)
 		if !made {
@@ -169,6 +195,22 @@ func Keep(facts Facts, before Kept, now time.Time) Kept {
 	return kept
 }
 
+// Found is how many undecided problems one analysis finds in the facts kept, whether the project reads it or not: what
+// turning it on would bring. An analysis that is not known finds none.
+func (k Kept) Found(rule string) int {
+	find, known := analyses[rule]
+	if !known {
+		return 0
+	}
+	count := 0
+	for _, problem := range find(k.Facts, k.Choices) {
+		if _, decided := k.decidedID(problem); !decided {
+			count++
+		}
+	}
+	return count
+}
+
 // decidedID is the id a decision on a problem is kept under: its own, or the one an older scan gave it.
 func (k Kept) decidedID(problem Problem) (string, bool) {
 	if _, made := k.Decisions[problem.ID]; made {
@@ -176,25 +218,6 @@ func (k Kept) decidedID(problem Problem) (string, bool) {
 	}
 	if _, made := k.Decisions[problem.formerID]; made && problem.formerID != "" {
 		return problem.formerID, true
-	}
-	return k.decidedGroup(problem)
-}
-
-// decidedGroup is the id of a circle decided on that holds the whole of this one: what is left of a circle the person
-// accepted is accepted too.
-func (k Kept) decidedGroup(problem Problem) (string, bool) {
-	if !groupRules[problem.Rule] {
-		return "", false
-	}
-	ids := make([]string, 0, len(k.Decisions))
-	for id := range k.Decisions {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
-		if rule, members, group := groupOf(id); group && rule == problem.Rule && containsAll(members, problem.places) {
-			return id, true
-		}
 	}
 	return "", false
 }
@@ -209,6 +232,8 @@ type Store struct {
 	Folder string
 	// Place is the project's host, which with the workspace names the project's file.
 	Place protocol.HostRef
+	// Saved is told after each save, so the pages showing the project read what it keeps now; nil tells nobody.
+	Saved func()
 }
 
 // file is where the project's structure is kept: a name made of its host and folder, which may hold any character.
@@ -290,6 +315,9 @@ func (s Store) Save(ctx context.Context, kept Kept) error {
 	if s.Host != nil {
 		_ = s.Host.RemoveFile(ctx, s.legacyFile())
 	}
+	if s.Saved != nil {
+		s.Saved()
+	}
 	return nil
 }
 
@@ -298,11 +326,19 @@ func (s Store) Save(ctx context.Context, kept Kept) error {
 type Scope struct {
 	// Root is the folder as the report names it.
 	Root string
-	// Within is the folder of the project the report keeps to, by slashes; "" for the whole project.
+	// Within is the folder or file of the project the report keeps to, by slashes; "" for the whole project. File
+	// tells it names a file: the report lists the file's folder, and keeps its problems to the file.
 	Within string
+	File   bool
 	// Before is what was kept before the code was read again; Had tells whether anything was.
 	Before Kept
 	Had    bool
+}
+
+// explained is what codehealth with a problem's id shows beyond its commits, for the analyses that show more.
+var explained = map[string]string{
+	CouplingRule:   "codehealth with this problem's id shows how the two files are joined, with the imports of each step.",
+	FileCircleRule: "codehealth with this problem's id lists the imports that make the circle, each with its line.",
 }
 
 // Text is what the project keeps, as the model reads it: what the project is made of, how many problems are left and
@@ -320,7 +356,11 @@ func (k Kept) Text(scope Scope) string {
 	if k.Skipped > 0 {
 		lines = append(lines, fmt.Sprintf("[%d source files could not be read]", k.Skipped))
 	}
-	lines = append(lines, "", k.folderLines(scope.Within), k.progressLine(scope))
+	listed := scope.Within
+	if scope.File {
+		listed = dirOf(scope.Within)
+	}
+	lines = append(lines, "", k.folderLines(listed), k.progressLine(scope))
 	if problems := k.openWithin(scope.Within); len(problems) > 0 {
 		lines = append(lines, problemLines(problems))
 	}
@@ -339,6 +379,8 @@ func (k Kept) openWithin(folder string) []Problem {
 }
 
 // progressLine is how many problems are left, how many were accepted, and what changed since the code was last read.
+// A report kept to a folder says so, with the whole project's count beside it: a folder's "0 left" read as the
+// project's once, and the model told the person every problem was fixed.
 func (k Kept) progressLine(scope Scope) string {
 	open := k.openWithin(scope.Within)
 	accepted := 0
@@ -347,9 +389,16 @@ func (k Kept) progressLine(scope Scope) string {
 			accepted++
 		}
 	}
-	said := fmt.Sprintf("%d problems left, by the analyses the project reads; %d accepted.", len(open), accepted)
+	said := fmt.Sprintf("%d problems left in the whole project, by the analyses it reads; %d accepted.", len(open), accepted)
+	if scope.Within != "" {
+		said = fmt.Sprintf("%d problems left in %s, by the analyses the project reads (%d in the whole project); %d accepted there.",
+			len(open), scope.Within, len(k.openWithin("")), accepted)
+	}
 	if !scope.Had {
 		return said
+	}
+	if scope.Before.Stale() {
+		return said + " The analyses changed since the code was last read: what they find now is not what a change brought."
 	}
 	fixed, brought := Changes(scope.Before.openWithin(scope.Within), open)
 	if len(fixed) == 0 && len(brought) == 0 {
@@ -387,7 +436,7 @@ func (k Kept) folderLines(within string) string {
 		}
 		return strings.Compare(a.Path, b.Path)
 	})
-	lines := []string{"Folders, by what they reach into:"}
+	lines := []string{"Folders, by what they reach into (a map: what uses what finds no problem by itself):"}
 	for index, folder := range folders {
 		if index == listedFolders {
 			lines = append(lines, fmt.Sprintf("[and %d more folders]", len(folders)-listedFolders))
@@ -419,6 +468,9 @@ func problemLines(problems []Problem) string {
 	lines := []string{"The ones to look at first:"}
 	for index, problem := range shown {
 		lines = append(lines, fmt.Sprintf("%d. [%s] %s", index+1, labels[problem.Rule], problem.Said), "   ID: "+problem.ID, "   Suggest: "+problem.Suggest)
+		if explains, said := explained[problem.Rule]; said {
+			lines = append(lines, "   Explain: "+explains)
+		}
 	}
 	if more := len(problems) - len(shown); more > 0 {
 		lines = append(lines, fmt.Sprintf("[and %d more]", more))

@@ -1,8 +1,10 @@
+import { Bus } from '@jadis/core';
+
 import { ArchitectureViewSchema } from '../../../shared/protocol/architecture.schema';
 import { ENDPOINTS, PROJECT_PARAM } from '../../../shared/protocol/endpoints';
 import { appDefaults, startingChoices } from '../lib/new-session';
 import { jsonOf, request } from './api';
-import { daemon } from './daemon';
+import { daemon, daemonBus } from './daemon';
 import { daemonState } from './daemon-status';
 
 import type {
@@ -22,6 +24,33 @@ const kept = new Map<string, ArchitectureView>();
 
 /** What the project keeps of its structure, as last read; nothing before it was read. */
 export const keptArchitecture = (projectId: string): ArchitectureView | undefined => kept.get(projectId);
+
+/**
+ * A project's structure read anew, by its id: the daemon says when a project kept it again (a turn's end, the agent's
+ * codehealth or acceptproblem, a decision made elsewhere), and the page holding it reads it, so the side panel and
+ * the Code health tab show the counts the project has now.
+ */
+export const architectureBus = new Bus<{ changed: string }>();
+
+// The structure lives as long as the page: its bus listener never needs to stop.
+const forever = new AbortController().signal;
+
+daemonBus.register(
+  'message',
+  (message) => {
+    // Only a project the page already read is read again: one no page showed yet is read when one shows it.
+    if (message.type !== 'architectureChanged' || !kept.has(message.projectId)) {
+      return;
+    }
+    const projectId = message.projectId;
+    void readArchitecture(projectId).then((view) => {
+      if (view !== undefined) {
+        architectureBus.emit('changed', projectId);
+      }
+    });
+  },
+  forever
+);
 
 /**
  * Reads what the project keeps of its structure; `again` reads the code first and keeps it, which takes as long as

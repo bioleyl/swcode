@@ -128,6 +128,9 @@ type Deps struct {
 	ArchitectureOff func(path string, host protocol.HostRef) bool
 	// ArchitectureFolder is where the projects' structures are kept, one file each; empty keeps none.
 	ArchitectureFolder string
+	// ArchitectureSaved is told when a folder's structure was kept anew (a turn's end, the agent's codehealth or
+	// acceptproblem), so the pages showing its project read it again; nil tells nobody.
+	ArchitectureSaved func(path string, host protocol.HostRef)
 	// SandboxHidden are folders of this computer no sandboxed command sees: the daemon's own data.
 	SandboxHidden []string
 	// Todos are the projects' todos, which the agent opens and closes.

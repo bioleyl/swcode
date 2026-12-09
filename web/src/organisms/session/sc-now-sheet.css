@@ -1,0 +1,59 @@
+:host {
+  display: contents;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row a thumb reaches: 52px at least, the title over where it works and its state, its age at the end. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--jl-space-3);
+  min-height: 52px;
+  padding: var(--jl-space-2) var(--jl-space-1);
+  border-bottom: 1px solid var(--jl-line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.row[aria-current] {
+  background: var(--jl-accent-soft);
+}
+
+.stated {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title,
+.said {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.said,
+.age {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-sm);
+}
+
+.all {
+  display: block;
+  padding: var(--jl-space-4) var(--jl-space-1);
+  color: var(--jl-accent);
+  font-weight: 600;
+  text-decoration: none;
+}

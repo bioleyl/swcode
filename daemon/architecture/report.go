@@ -8,25 +8,6 @@ import (
 // The thresholds the analyses read by: each is one place, so what the report calls a problem is read without reading
 // every analysis.
 const (
-	// hubFanOut is how many folders a folder reaches into before the report calls it a hub.
-	hubFanOut = 8
-	// unstableFanIn is how many folders must use a folder before its own reach counts against it.
-	unstableFanIn = 3
-	// unstableShare is the share of its own edges that makes a folder unstable: out / (in + out).
-	unstableShare = 0.7
-	// chainReach is how many folders a folder may depend on, through what it uses and what those use, before the report
-	// says so.
-	chainReach = 6
-	// twinShare is how alike two folders' reaches must be before the report calls them near-twins.
-	twinShare = 0.8
-	// twinEdges is how many edges a folder must have before its reach says anything of a twin: two leaves that share
-	// one dependency and one user are no evidence of one.
-	twinEdges = 3
-	// bigFolderLines is how many lines of code, not comments or blank lines, a folder holds before the report calls it
-	// big.
-	bigFolderLines = 2000
-	// untestedFiles is how many source files a folder must hold before the report asks for a test of its own.
-	untestedFiles = 3
 	// complexPoints is how many decisions a function makes before the report calls it complex.
 	complexPoints = 15
 	// longFunctionLines is how many lines a function holds before the report calls it long.
@@ -35,8 +16,12 @@ const (
 	manyParameters = 4
 	// deepNesting is how many blocks of control flow a function may hold another inside before the report says so.
 	deepNesting = 3
-	// togetherTimes is how often two folders must change in the same commit before the report says so.
-	togetherTimes = 5
+	// togetherTimes is how often two files must change in the same commit, and togetherShare in how much of the commits
+	// of the one that changes less, before the report says so; pairedCommitFiles is how many source files a commit may
+	// change and still say which belong together.
+	togetherTimes     = 5
+	togetherShare     = 0.7
+	pairedCommitFiles = 20
 	// hotspotChanges is how many commits must change a file, and hotspotPoints how many decisions its functions must
 	// make, before the report calls it a hotspot.
 	hotspotChanges = 8
@@ -45,9 +30,6 @@ const (
 	// hold, before the report says only one person knows it.
 	knowledgeChanges = 10
 	knowledgeShare   = 0.8
-	// stableShare is the instability under which a folder is stable enough to count as one others depend on, and
-	// unstableShare above which the one it reaches into counts as volatile.
-	stableShare = 0.3
 	// cloneLines is how many logic lines a function must hold, and cloneTokens how many tokens, before a copy of it is
 	// worth telling of.
 	cloneLines  = 10
@@ -58,11 +40,13 @@ const (
 	listedFindings = 10
 	// listedProblems is how many problems the report keeps: past it the first are listed and the rest counted.
 	listedProblems = 60
+	// shownProblems is how many undecided problems the page lists.
+	shownProblems = 200
 	// keptFunctions is how many functions one scan keeps, listedFunctions how many of them one analysis lists, and
-	// listedTogether how many pairs of folders.
+	// keptPairs how many pairs of files that change together.
 	keptFunctions   = 500
 	listedFunctions = 10
-	listedTogether  = 20
+	keptPairs       = 200
 	// maxCommits is how many commits the coupling analysis reads.
 	maxCommits = 300
 )
@@ -85,14 +69,21 @@ type Facts struct {
 	Files []File `json:"files,omitempty"`
 	// Clones are the groups of functions that hold the same code, the most copies first.
 	Clones []CloneGroup `json:"clones,omitempty"`
-	// FileCircles are the groups of files that use each other.
-	FileCircles [][]string `json:"fileCircles,omitempty"`
-	// Together are the pairs of folders that change in the same commit, the most often first.
+	// FileCircles are the groups of files that load each other as they load, the ones that load the most first.
+	FileCircles []FileCircle `json:"fileCircles,omitempty"`
+	// Together are the pairs of source files, in different folders, that keep changing in the same commit, the most
+	// often first.
 	Together []Pair `json:"together,omitempty"`
 	// Sources are the source files the scan read, and Module the module path a Go import of the project starts with:
 	// what an edit's imports are resolved against, without listing the project again.
 	Sources []string `json:"sources,omitempty"`
 	Module  string   `json:"module,omitempty"`
+	// Commits are the commits the history read, the newest first, each with the source files it changed: what explains
+	// why a problem's files keep changing. Only the scan that just read the code has them; they are not kept.
+	Commits []Commit `json:"-"`
+	// Imports are the imports of one file into another, or into another folder, with their lines: what explains how
+	// two folders are joined. Only the scan that just read the code has them; they are not kept.
+	Imports []Import `json:"-"`
 }
 
 // Folder is one part of the project: a folder that holds source files of its own.
@@ -107,15 +98,6 @@ type Folder struct {
 	Lines int `json:"lines"`
 	// Tests is how many test files the folder holds, which are no part of the structure themselves.
 	Tests int `json:"tests"`
-	// Tested tells whether a test file reaches into the folder, whether it sits in it or elsewhere.
-	Tested bool `json:"tested,omitempty"`
-	// UI tells whether every file in it is a component, which the project's own browser tests exercise, not unit tests.
-	UI bool `json:"ui,omitempty"`
-	// Facade tells whether every file in it only re-exports another: a facade holds no code of its own to test.
-	Facade bool `json:"facade,omitempty"`
-	// LoadedBy is the folder that loads this one's files through a glob (`import.meta.glob('./pages/**/*.ts')`), if
-	// one does: the folders one glob loads are the parts of one set.
-	LoadedBy string `json:"loadedBy,omitempty"`
 	// Entry tells whether one of its source files is a way into the project.
 	Entry bool `json:"entry"`
 }
@@ -143,6 +125,9 @@ type File struct {
 	Changes          int `json:"changes,omitempty"`
 	Authors          int `json:"authors,omitempty"`
 	TopAuthorChanges int `json:"topAuthorChanges,omitempty"`
+	// Untested tells that no test imports it: a Go file whose folder has no test, a script no test imports, directly
+	// or through what it loads. False too when the scan cannot tell (another language).
+	Untested bool `json:"untested,omitempty"`
 }
 
 // CloneGroup is functions that hold the same code: one copy of it, and how many lines it holds.
@@ -159,11 +144,24 @@ type CloneCopy struct {
 	Lines int    `json:"lines"`
 }
 
-// Pair is two folders that changed in the same commit, and how many commits they did.
+// Commit is one commit of the history: its short hash, day and subject, and the project's source files it changed.
+type Commit struct {
+	Hash    string
+	Date    string
+	Subject string
+	Files   []string
+}
+
+// Pair is two source files that changed in the same commit: how many commits did, out of how many changed the one
+// that changes less, and the shortest way each file reaches the other through what the files import, none when it
+// does not.
 type Pair struct {
-	One   string `json:"one"`
-	Two   string `json:"two"`
-	Times int    `json:"times"`
+	One   string   `json:"one"`
+	Two   string   `json:"two"`
+	Times int      `json:"times"`
+	Of    int      `json:"of,omitempty"`
+	There []string `json:"there,omitempty"`
+	Back  []string `json:"back,omitempty"`
 }
 
 // Problem is something in the structure the person may want to change: which analysis found it, why it is a problem,
@@ -185,33 +183,24 @@ type analysis func(Facts, Choices) []Problem
 
 // analyses are what each analysis of the catalogue finds, by its id.
 var analyses = map[string]analysis{
-	CircleRule:      circleProblems,
-	FileCircleRule:  fileCircleProblems,
-	InstabilityRule: instabilityProblems,
-	HubRule:         hubProblems,
-	LayeringRule:    layerProblems,
-	OrphanRule:      orphanProblems,
-	ChainRule:       chainProblems,
-	TwinRule:        twinProblems,
-	SizeRule:        sizeProblems,
-	UntestedRule:    untestedProblems,
-	ComplexityRule:  complexProblems,
-	LongRule:        longProblems,
-	ParameterRule:   parameterProblems,
-	NestRule:        nestProblems,
-	CouplingRule:    couplingProblems,
-	HotspotRule:     hotspotProblems,
-	CloneRule:       cloneProblems,
-	KnowledgeRule:   knowledgeProblems,
-	StableRule:      stableProblems,
-	ForbiddenRule:   forbiddenProblems,
+	CouplingRule:   couplingProblems,
+	FileCircleRule: fileCircleProblems,
+	HotspotRule:    hotspotProblems,
+	LayeringRule:   layerProblems,
+	ForbiddenRule:  forbiddenProblems,
+	ComplexityRule: complexProblems,
+	LongRule:       longProblems,
+	ParameterRule:  parameterProblems,
+	NestRule:       nestProblems,
+	CloneRule:      cloneProblems,
+	KnowledgeRule:  knowledgeProblems,
 }
 
 // listedPerRule is how many problems one analysis lists in the report, for the analyses that may find many: one of
 // them must not fill the report alone. A problem past it is still found, so a decision on it is kept.
 var listedPerRule = map[string]int{
-	ChainRule:      listedChains,
-	TwinRule:       listedTwins,
+	CouplingRule:   listedFindings,
+	FileCircleRule: listedFindings,
 	ComplexityRule: listedFunctions,
 	LongRule:       listedFunctions,
 	ParameterRule:  listedFunctions,
@@ -219,7 +208,6 @@ var listedPerRule = map[string]int{
 	HotspotRule:    listedFindings,
 	CloneRule:      listedFindings,
 	KnowledgeRule:  listedFindings,
-	StableRule:     listedFindings,
 	ForbiddenRule:  listedFindings,
 }
 
@@ -307,18 +295,6 @@ func firstProblems(found []Problem, rule string) []Problem {
 		return found[:limit]
 	}
 	return found
-}
-
-// names is the folders of a group, as one list.
-func names(group []string) string {
-	switch len(group) {
-	case 1:
-		return folderLabel(group[0])
-	case 2:
-		return folderLabel(group[0]) + " and " + folderLabel(group[1])
-	default:
-		return strings.Join(group[:len(group)-1], ", ") + " and " + folderLabel(group[len(group)-1])
-	}
 }
 
 // folderLabel is a folder as the report writes it: the project's root is a dot.

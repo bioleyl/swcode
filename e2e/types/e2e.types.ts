@@ -24,6 +24,8 @@ export interface E2eOptions {
   /** Replies for the conversations whose first message says the key: a subagent's task. */
   scripts?: Readonly<Record<string, readonly ScriptedReply[]>>;
   files?: Readonly<Record<string, string>>;
+  /** The project's folder, made when missing and removed at the end; a temporary one when left out. */
+  workspace?: string;
   /** Files of the daemon's home folder, by path: the person's skills in .agents/skills. */
   homeFiles?: Readonly<Record<string, string>>;
   /** Run the agent's commands in a sandbox where this machine can make one; never, when left out. */
