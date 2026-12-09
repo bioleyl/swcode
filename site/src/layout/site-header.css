@@ -1,0 +1,34 @@
+:host {
+  display: contents;
+}
+
+jl-navbar {
+  z-index: 20;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jl-space-2);
+  color: var(--jl-text);
+  font-size: var(--jl-font-lg);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.brand img {
+  display: block;
+}
+
+.actions {
+  display: flex;
+  gap: var(--jl-space-2);
+}
+
+/* On a phone the bar keeps the brand, the download and the menu: the repository is in the footer. */
+@media (max-width: 34rem) {
+  .actions jl-button[variant="ghost"] {
+    display: none;
+  }
+}

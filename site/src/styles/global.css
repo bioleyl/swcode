@@ -1,0 +1,32 @@
+/*
+ * The document's own styles: the fonts, jlib's tokens and what the page's ground is. Everything inside a component is
+ * its own stylesheet's; custom properties cross shadow roots, so every component reads the --jl-* tokens from here.
+ */
+@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@syware/jlib/tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: 5rem;
+}
+
+body {
+  margin: 0;
+  background: var(--jl-bg);
+  color: var(--jl-text);
+  font-family: var(--jl-font-sans);
+  font-size: var(--jl-font-md);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The prerendered elements are upgraded by their scripts; before then, an undefined one keeps its place. */
+:not(:defined) {
+  display: block;
+}

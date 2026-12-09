@@ -1,0 +1,330 @@
+import type { FeatureGroup, FeatureSection } from '../../types/features-page.types';
+
+/** Each feature's id: its address on the features page (`/features#plans`), and what a card of the home page opens. */
+export const FEATURE_IDS = [
+  'tools',
+  'plans',
+  'subagents',
+  'chat',
+  'permissions',
+  'sandbox',
+  'trust',
+  'restore',
+  'review',
+  'worktrees',
+  'workflows',
+  'computers',
+  'skills',
+  'health',
+  'cache',
+  'phone',
+  'remote',
+  'schedules',
+  'search',
+  'games',
+] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+
+/** The features, a section each, in the groups the page shows them in. */
+export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
+  {
+    heading: 'The agent at work',
+    lead: 'What it does in your project, and how you follow it.',
+    sections: [
+      {
+        guide: 'sessions',
+        heading: 'Real tools, in your project',
+        icon: 'wrench',
+        id: 'tools',
+        lead: 'The agent works the way you would: it reads the code, changes it, runs it, and reads what it printed.',
+        points: [
+          'Reads, writes and edits files. An edit forgives a difference of indentation, and names the nearest lines when it finds nothing.',
+          'Runs commands in the foreground or the background, their output shown as it comes; a long-running server stays readable while it works.',
+          'Searches the code with grep and glob, reads the web, drives a browser to check a page, takes screenshots and draws pictures.',
+          'The reads of one reply run together, so a look around the project costs one step.',
+          'After each edit, the project’s formatter or linter can run, and what it says goes back to the agent.',
+        ],
+        shot: 'code',
+        shotAlt:
+          'A session: the agent wrote tests, ran them with node --test, all four pass, and it sums up its change.',
+      },
+      {
+        guide: 'sessions',
+        heading: 'Plans and questions',
+        icon: 'list-checks',
+        id: 'plans',
+        lead: 'For a task of several steps, the agent writes a plan and works through it in front of you. When a decision is yours, it asks.',
+        points: [
+          'The plan stays above the composer while the agent works, each step ticked as it is done, then folds to one line.',
+          'A question comes with choices, each with a word on what it means, and room for your own answer. Several questions are sent together.',
+          'A command that needs a password (sudo, ssh) opens in a terminal of the app: you type it there, the agent waits for the result.',
+          'Keep typing while it works: your messages queue for when the turn ends, or Send now hands them over at once.',
+        ],
+        shot: 'question',
+        shotAlt:
+          'The agent asks where the coupon field should go, with three choices and room for an answer of your own.',
+      },
+      {
+        guide: 'skills',
+        heading: 'Subagents and your own agents',
+        icon: 'users',
+        id: 'subagents',
+        lead: 'The agent sends explorers ahead while it keeps working, and you can write agents of your own for the tasks you repeat.',
+        points: [
+          'Explore subagents search the code or the web in parallel, each on its own server slot, and report back when they are done.',
+          'Give them a smaller model in a preset, and the big one stays free for the main agent.',
+          'The side panel lists every agent at work; a row opens its whole task and every call it made.',
+          'Your own agents are Markdown files in .agents/agents: a name, a description, the tools they may use, and their instructions.',
+        ],
+        shot: 'subagents',
+        shotAlt:
+          'Two subagents look for where prices are rounded and where shipping is decided, listed in the side panel.',
+      },
+      {
+        guide: 'sessions',
+        heading: 'A chat beside the work',
+        icon: 'message-square',
+        id: 'chat',
+        lead: 'A Chat is a conversation with your model in no project: for a question, a comparison, a snippet.',
+        points: [
+          'It searches and reads the web, and draws pictures when you give swcode a stable-diffusion server.',
+          'It touches no files and runs no commands.',
+          'Paste or drop pictures for models that see them, and dictate with the microphone.',
+          'Answers are drawn with highlighted code, tables and lists, and every code block copies with a press.',
+        ],
+        shot: 'chat',
+        shotAlt: 'A chat: a table comparing ETag and Last-Modified, then a Go handler written on request.',
+      },
+    ],
+  },
+  {
+    heading: 'You stay in control',
+    lead: 'How much the agent does on its own is your call, and nothing it does is final.',
+    sections: [
+      {
+        guide: 'control',
+        heading: 'Permissions you choose',
+        icon: 'key-round',
+        id: 'permissions',
+        lead: 'Each session runs in a mode: run everything, ask before commands, or ask before edits too.',
+        points: [
+          'A request is answered once, for the whole session, or for the project.',
+          'A rule is made of the programs a command runs: allowing git does not allow what git is asked to run.',
+          'The project’s Config tab lists what its sessions may do without asking, and takes a rule back at once.',
+          'Calls to MCP servers are asked about too, and allowed by server.',
+        ],
+        shot: 'permission',
+        shotAlt:
+          'The agent asks to run npm outdated: deny, allow once, or always allow npm in this session or project.',
+      },
+      {
+        guide: 'control',
+        heading: 'A sandbox for commands',
+        icon: 'shield-check',
+        id: 'sandbox',
+        lead: 'On Linux, in WSL and on SSH hosts, the agent’s commands run under bubblewrap.',
+        points: [
+          'The system is read-only, except the project, a scratch folder, its own /tmp and the package caches.',
+          'Your keys are not there at all: ~/.ssh, ~/.gnupg, cloud credentials, git credentials, swcode’s own data.',
+          'The repository’s hooks and config are read-only, since git runs them later in your name.',
+          'A command that must leave the sandbox asks first, even in a session that runs everything.',
+        ],
+      },
+      {
+        guide: 'first-run',
+        heading: 'Folders you trust',
+        icon: 'hard-drive',
+        id: 'trust',
+        lead: 'A folder you add as a project speaks for itself only once you trust it.',
+        points: [
+          'Until then its AGENTS.md and its own skills are kept from the agent: a cloned repository cannot give it instructions you did not read.',
+          'Its commands keep their sandbox, whatever the project’s settings say.',
+          'The project page says so with a banner, and one press trusts it.',
+        ],
+      },
+      {
+        guide: 'changes',
+        heading: 'Restore points',
+        icon: 'rotate-ccw',
+        id: 'restore',
+        lead: 'Every turn keeps the files it changed as they were before.',
+        points: [
+          'Changes shows what the turn did, file by file, as a diff.',
+          'Restore puts everything back, and removes the files the turn created.',
+          'In a git repository it also covers what the agent’s commands changed, not only what its tools wrote.',
+          'The newest ten turns of a session keep their restore point.',
+        ],
+        shot: 'changes',
+        shotAlt: 'What one turn changed: the cart’s discount codes and a new test file, as diffs.',
+      },
+    ],
+  },
+  {
+    heading: 'Teams of agents, git, and your code’s health',
+    lead: 'For work that lasts longer than one turn.',
+    sections: [
+      {
+        guide: 'workflows',
+        heading: 'Workflows: a team of agents',
+        icon: 'network',
+        id: 'workflows',
+        lead: 'Draw a team once, a product owner, a developer, a reviewer, as many roles as you need, and hand it a brief: each step works in a session of its own and hands its report to the next.',
+        points: [
+          'An editor draws the steps from Start to End: each step has a role, a task and a preset, so a cheap model can write tickets while a strong one codes.',
+          'A step can go several ways, each output saying when it is taken: Review sends the work back to Dev until the tests pass, the PO hands over the next ticket until none is left.',
+          'Every report is a Markdown file in the project, which the next step reads; the run’s card shows where it stands and opens each step’s session.',
+          'A step that asks a question or a permission marks the run as waiting for you; a run stops after 100 steps, so a loop never runs away.',
+          'Ask the agent for one (“make me a team that reviews every change”): it drafts the workflow, and you confirm it in the editor.',
+        ],
+        shot: 'workflow',
+        shotAlt:
+          'The workflow editor: Start, PO, Dev, Review with its Fix needed and Passed outputs, PO check and End, the Review step open beside the graph.',
+      },
+      {
+        guide: 'changes',
+        heading: 'Review and commit',
+        icon: 'folder-git-2',
+        id: 'review',
+        lead: 'The session’s Review button shows what its folder has uncommitted, and commits it with your message.',
+        points: [
+          'File by file, against the last commit, with binary and huge files listed without lines.',
+          'The header’s git chip says the branch, what changed, and how far it is ahead or behind.',
+          'Commits are made as you, outside the sandbox.',
+        ],
+        shot: 'review',
+        shotAlt: 'The review dialog: two files changed on main, as diffs, with Commit.',
+      },
+      {
+        guide: 'changes',
+        heading: 'Worktrees',
+        icon: 'git-branch',
+        id: 'worktrees',
+        lead: 'A session can work in a git worktree of its own, on its own branch beside the repository.',
+        points: [
+          'Several sessions change one project at once without stepping on each other.',
+          'The worktree’s sessions stay in the project, and can commit from their sandbox.',
+          'Deleting the session removes the worktree and keeps the branch.',
+        ],
+      },
+      {
+        guide: 'skills',
+        heading: 'Skills and MCP servers',
+        icon: 'plug',
+        id: 'skills',
+        lead: 'Teach the agent your recurring tasks, and give it the tools of other servers.',
+        points: [
+          'Skills are instructions in a folder with a SKILL.md, in your home or the project; the agent loads one when a task matches, and you run one as /name.',
+          'swcode-base, swcode’s own skill, carries coding rules for any language and a check of the agent’s changes.',
+          'MCP servers listed in ~/.swcode/mcp.json give the agent their tools beside its own, over their standard streams or HTTP.',
+        ],
+      },
+      {
+        guide: 'health',
+        heading: 'Code health',
+        icon: 'layers',
+        id: 'health',
+        lead: 'swcode reads your project’s structure and history, and tells you only what costs.',
+        points: [
+          'Files that keep changing together, files that use each other, hotspots no test reaches, complex functions; long, deeply nested or many-parameter functions and clones when you want them.',
+          'Your own rules too: the layers of the project, and the dependencies it forbids.',
+          'Each edit tells the agent what it just did to the code’s health, and a turn that changed files is read again.',
+          'Each problem is explained by the imports behind it and the commits that changed it; Fix it starts a session on it, Accept keeps it with your reason.',
+        ],
+      },
+    ],
+  },
+  {
+    heading: 'Every computer, wherever you are',
+    lead: 'swcode runs next to your projects and your models, on as many machines as you have, and follows you.',
+    sections: [
+      {
+        diagram: 'computers',
+        guide: 'computers',
+        heading: 'Every computer, one app',
+        icon: 'monitor-smartphone',
+        id: 'computers',
+        lead: 'Run swcode on each machine that has a GPU, a model or a project, and drive them all from one place: the Windows app, a browser or your phone.',
+        points: [
+          'Each computer keeps its own swcode: its LLM servers and presets, its projects, its sessions and its agents.',
+          'Add one with its address and a pairing number; a pill at the top of the side nav switches between them.',
+          'Each computer has a name and a colour that tints the whole app, so you always know which one you steer.',
+          'The Windows app notifies you of every computer it knows: a session that needs you, a turn that ended, wherever it runs.',
+          'Over a tailnet they reach each other from anywhere, over HTTPS, with no cloud in between.',
+        ],
+      },
+      {
+        guide: 'phone',
+        heading: 'On your phone',
+        icon: 'smartphone',
+        id: 'phone',
+        lead: 'Every session follows you to your phone: read what the agent did, answer it, send the next task.',
+        points: [
+          'Pair it with a number: no account, no cloud in between.',
+          'Installs as an app, and notifies you when a session waits for you or its turn ends.',
+          'Works on your network, or anywhere over a tailnet, served over HTTPS in one press.',
+          'Holds the swcode of every computer you paired, and switches between them.',
+        ],
+        shot: 'phone',
+        shotAlt: 'The coding session on a phone: the agent’s summary and the composer.',
+      },
+      {
+        guide: 'remote',
+        heading: 'Remote projects',
+        icon: 'server',
+        id: 'remote',
+        lead: 'Keep the daemon where you are and work on projects in WSL or on a server over SSH.',
+        points: [
+          'Files, commands, terminals, the sandbox and the skills all live on the project’s host.',
+          'Hosts come from your ~/.ssh/config, or by name in Settings.',
+          'The Windows app works on projects in Windows and in WSL alike.',
+        ],
+      },
+      {
+        guide: 'cli',
+        heading: 'Schedules and headless runs',
+        icon: 'clock',
+        id: 'schedules',
+        lead: 'Let work start without you.',
+        points: [
+          'A project starts a session on a prompt every hour, day or week, from its Config tab; a slot missed while swcode was off runs once.',
+          'swcode run "<prompt>" does one turn from a script or CI and exits with its outcome; --json prints every event.',
+          'Both sessions stay in the app, to read later.',
+        ],
+      },
+      {
+        guide: 'config',
+        heading: 'A prompt cache that holds',
+        icon: 'zap',
+        id: 'cache',
+        lead: 'Built for the models you run at home, where processing the prompt is the slow part.',
+        points: [
+          'Each agent keeps its own server slot, and the start of its conversation never changes, so only what is new is processed.',
+          'Long conversations are summarized before the model’s context fills, from what the server already holds.',
+          'The side panel shows how much of the prompt the cache served, and the model’s speed.',
+        ],
+      },
+      {
+        guide: 'sessions',
+        heading: 'Search everything',
+        icon: 'sparkles',
+        id: 'search',
+        lead: 'Ctrl K finds sessions, projects and settings, and searches inside every conversation.',
+        points: [
+          'A match opens the session at the message it found.',
+          'Open sessions get tabs; Alt+1…9 picks one, Alt+N goes to the next session waiting for you.',
+          'Pin a message to find it again from the side panel.',
+        ],
+      },
+      {
+        heading: 'Games while it works',
+        icon: 'gamepad-2',
+        id: 'games',
+        lead: 'A turn can take a while on a local model.',
+        points: ['A space shooter, vim motion drills and touch typing, a click away while a turn runs.'],
+      },
+    ],
+  },
+];
+
+/** Every section, whatever its group: a card of the home page names one by its id. */
+export const FEATURE_SECTIONS: ReadonlyArray<FeatureSection> = FEATURE_GROUPS.flatMap((group) => group.sections);

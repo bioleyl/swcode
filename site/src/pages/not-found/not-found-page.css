@@ -1,0 +1,11 @@
+.content {
+  display: grid;
+  justify-items: center;
+  gap: var(--jl-space-5);
+  padding-block: var(--jl-space-12);
+  text-align: center;
+}
+
+.actions {
+  justify-content: center;
+}

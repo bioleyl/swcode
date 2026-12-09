@@ -1,0 +1,28 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+main {
+  display: block;
+  flex: 1;
+  outline: none;
+}
+
+.skip {
+  position: absolute;
+  top: -5rem;
+  left: var(--jl-space-4);
+  z-index: 30;
+  padding: var(--jl-space-3) var(--jl-space-4);
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-text);
+  color: var(--jl-bg);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip:focus {
+  top: var(--jl-space-4);
+}

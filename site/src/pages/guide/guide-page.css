@@ -1,0 +1,190 @@
+.intro {
+  padding-block: clamp(3rem, 7vw, 5rem) clamp(2rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--jl-line-soft);
+}
+
+.intro .container {
+  display: grid;
+  gap: var(--jl-space-4);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+  padding-block: clamp(2rem, 5vw, 3.5rem) var(--site-section-space);
+}
+
+section ul,
+section ol {
+  display: grid;
+  gap: var(--jl-space-2);
+  padding-left: 1.25rem;
+}
+
+.outline {
+  position: sticky;
+  top: 5rem;
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  font-size: var(--jl-font-sm);
+}
+
+.outline-title {
+  margin-bottom: var(--jl-space-3);
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.outline ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--jl-line);
+  list-style: none;
+}
+
+.outline a {
+  display: block;
+  margin-left: -1px;
+  padding: var(--jl-space-1) var(--jl-space-3);
+  border-left: 2px solid transparent;
+  color: var(--jl-muted);
+  text-decoration: none;
+}
+
+.outline a:hover {
+  color: var(--jl-text);
+}
+
+.outline a[aria-current] {
+  border-left-color: var(--jl-accent);
+  color: var(--jl-accent);
+  font-weight: 650;
+}
+
+article {
+  display: grid;
+  gap: clamp(3rem, 6vw, 4.5rem);
+  max-width: 48rem;
+}
+
+section {
+  display: grid;
+  gap: var(--jl-space-4);
+  scroll-margin-top: 5rem;
+}
+
+section > h2 {
+  position: relative;
+  margin-bottom: var(--jl-space-1);
+}
+
+section > h3 {
+  margin-top: var(--jl-space-4);
+}
+
+.anchor {
+  position: absolute;
+  left: -1.25em;
+  color: var(--jl-faint);
+  font-weight: 500;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity var(--jl-fast) var(--jl-ease);
+}
+
+section > h2:hover .anchor {
+  opacity: 1;
+}
+
+section p,
+section li {
+  color: var(--jl-text-2);
+}
+
+jl-tab-panel {
+  padding-top: var(--jl-space-4);
+}
+
+jl-tab-panel > * + * {
+  margin-top: var(--jl-space-4);
+}
+
+.tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jl-space-2);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--jl-font-sm);
+}
+
+th,
+td {
+  padding: var(--jl-space-3);
+  border-bottom: 1px solid var(--jl-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+tbody th {
+  white-space: nowrap;
+}
+
+td code {
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* One column on a narrow screen: the outline becomes a list of links above the guide. */
+@media (max-width: 60rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .outline {
+    position: static;
+    max-height: none;
+    padding: var(--jl-space-4);
+    border: 1px solid var(--jl-line);
+    border-radius: var(--jl-radius-lg);
+  }
+
+  .outline ul {
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    border-left: 0;
+  }
+
+  .outline a {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .anchor {
+    display: none;
+  }
+}

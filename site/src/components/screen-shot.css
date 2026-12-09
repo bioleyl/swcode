@@ -1,0 +1,128 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+button {
+  display: block;
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--jl-radius-xl);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: var(--jl-focus-ring);
+}
+
+figure {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-xl);
+  background: var(--jl-surface);
+  box-shadow: var(--jl-shadow-lg);
+  transition: transform var(--jl-fast) var(--jl-ease);
+}
+
+button.phone {
+  max-width: 20rem;
+  margin-inline: auto;
+  border-radius: calc(var(--jl-radius-xl) * 2.2);
+}
+
+button.phone figure {
+  border-width: 6px;
+  border-color: var(--jl-text);
+  border-radius: calc(var(--jl-radius-xl) * 2.2);
+}
+
+img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The sign that the picture opens: shown on hover and focus, always on a touch screen. */
+.expand {
+  display: grid;
+  position: absolute;
+  top: var(--jl-space-3);
+  right: var(--jl-space-3);
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius);
+  background: var(--jl-surface);
+  box-shadow: var(--jl-shadow-sm);
+  color: var(--jl-text-2);
+  opacity: 0;
+  transition: opacity var(--jl-fast) var(--jl-ease);
+}
+
+button.phone .expand {
+  top: var(--jl-space-5);
+  right: var(--jl-space-5);
+}
+
+button:hover .expand,
+button:focus-visible .expand {
+  opacity: 1;
+}
+
+button:hover figure {
+  transform: translateY(-2px);
+}
+
+@media (hover: none) {
+  .expand {
+    opacity: 1;
+  }
+}
+
+/*
+ * The picture opened full screen, whole, as big as the dialog holds: the dialog fills the window but for 32px, its
+ * header and padding take about 9rem (more on a phone, where its description wraps).
+ */
+.full-picture {
+  --room: calc(100dvh - 9rem);
+
+  display: grid;
+  place-items: center;
+  min-height: var(--room);
+}
+
+.full-picture picture {
+  display: contents;
+}
+
+.full-picture img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--room);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-lg);
+}
+
+/* On a phone a wide picture fills the height and scrolls sideways: at the screen's width it would be no bigger. */
+@media (max-width: 40rem) {
+  .full-picture {
+    --room: calc(100dvh - 14rem);
+
+    place-items: center start;
+  }
+
+  .full-picture:not(.phone) img {
+    height: var(--room);
+    max-width: none;
+  }
+}
