@@ -1,15 +1,14 @@
-import { createElement, css } from '@jadis/core';
+import { css } from '@jadis/core';
 import { JlButton, JlEmpty, JlPage } from '@syware/jlib';
 
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
 import { SESSION_LIGHTS, sessionLight } from '../../lib/session-lights';
-import { ScSessionRow } from '../../molecules/sc-session-row';
+import { ScSessionList } from '../../organisms/session/sc-session-list';
 import { hrefOf, NEW_SESSION_PATH } from '../../services/navigation';
 import { seenBus, seenSessions } from '../../services/seen-sessions';
 import { allSessions } from '../../services/session-list';
 import styles from './sessions-page.css?inline';
 
-import type { SessionSummary } from '../../../../shared/protocol/session.schema';
 import type { SessionLight } from '../../lib/session-lights';
 
 const APP_NAME = 'swcode';
@@ -25,11 +24,12 @@ const GROUP_HEADINGS: Readonly<Record<SessionLight, string>> = {
 /**
  * Every session on the daemon, lit as the navigation lights them: those that need the person first, then those at
  * work, those done since they last saw them, then the others. On a phone, it is how to switch between sessions.
+ * Old sessions are tidied here too: several selected go with one question.
  */
 export class SessionsPage extends ScElement {
   static readonly selector = 'sessions-page';
 
-  private readonly _refs = this.useRefs((ref) => ({ empty: ref(JlEmpty), groups: ref('.groups') }));
+  private readonly _refs = this.useRefs((ref) => ({ empty: ref(JlEmpty), list: ref(ScSessionList) }));
 
   templateHtml(): Node {
     return (
@@ -44,7 +44,7 @@ export class SessionsPage extends ScElement {
           label="New session"
           href={hrefOf(NEW_SESSION_PATH)}
         />
-        <div class="groups" />
+        <ScSessionList named removable />
         <JlEmpty icon="message" heading="No sessions yet" description="Start one: tell swcode what to work on.">
           <JlButton variant="primary" icon="plus" label="New session" href={hrefOf(NEW_SESSION_PATH)} />
         </JlEmpty>
@@ -65,27 +65,13 @@ export class SessionsPage extends ScElement {
   private render(): void {
     const sessions = allSessions().filter((session) => session.workflowStepId === undefined);
     const seen = seenSessions();
-    this._refs.groups.replaceChildren(
-      ...SESSION_LIGHTS.flatMap((light) =>
-        this.groupNodes(
-          light,
-          sessions.filter((session) => sessionLight(session, seen[session.id]) === light)
-        )
-      )
+    this._refs.list.groups.set(
+      SESSION_LIGHTS.map((light) => ({
+        heading: GROUP_HEADINGS[light],
+        sessions: sessions.filter((session) => sessionLight(session, seen[session.id]) === light),
+      }))
     );
     this._refs.empty.hidden = sessions.length > 0;
-  }
-
-  private groupNodes(light: SessionLight, sessions: readonly SessionSummary[]): Node[] {
-    if (sessions.length === 0) {
-      return [];
-    }
-    return [
-      <section>
-        <h2>{GROUP_HEADINGS[light]}</h2>
-        {sessions.map((session) => createElement(ScSessionRow, { props: { named: true, session } }))}
-      </section>,
-    ];
   }
 }
 

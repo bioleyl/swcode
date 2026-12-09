@@ -102,12 +102,6 @@ jl-tab-panel {
   overflow-wrap: anywhere;
 }
 
-.sessions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jl-space-1);
-}
-
 .reset {
   margin-top: var(--jl-space-3);
 }

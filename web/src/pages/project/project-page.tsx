@@ -34,15 +34,14 @@ import {
 } from '../../lib/project/project-tabs';
 import { sessionsInProject } from '../../lib/project-groups';
 import { isSkillOn, SKILL_ORIGIN_LABELS } from '../../lib/project-skills';
-import { liveStatus } from '../../lib/session-status';
 import { isSwcodeBaseIn } from '../../lib/swcode-base';
 import { ScSessionChoices } from '../../molecules/sc-session-choices';
-import { ScSessionRow } from '../../molecules/sc-session-row';
 import { ScTodoRow } from '../../molecules/sc-todo-row';
 import { ScCodeHealth } from '../../organisms/project/sc-code-health';
 import { ScProjectAllowed } from '../../organisms/sc-project-allowed';
 import { ScProjectSandbox } from '../../organisms/sc-project-sandbox';
 import { ScProjectSchedules } from '../../organisms/sc-project-schedules';
+import { ScSessionList } from '../../organisms/session/sc-session-list';
 import { daemon } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
 import {
@@ -70,7 +69,6 @@ import {
   setProjectTodoDone,
   setProjectTodoText,
 } from '../../services/project-todos';
-import { deleteSession } from '../../services/session-delete';
 import { allSessions, findSession, sessionListBus } from '../../services/session-list';
 import { installSwcodeBase, readSwcodeBase, removeSwcodeBase, swcodeBaseBus } from '../../services/swcode-base';
 import styles from './project-page.css?inline';
@@ -78,7 +76,6 @@ import styles from './project-page.css?inline';
 import type { OutlineItem } from '@syware/jlib';
 import type { SessionDefaults } from '../../../../shared/protocol/choices.schema';
 import type { Project, ProjectTodo } from '../../../../shared/protocol/project.schema';
-import type { SessionSummary } from '../../../../shared/protocol/session.schema';
 import type { ProjectSkill, SwcodeBaseStatus } from '../../../../shared/protocol/skill.schema';
 import type { ConfigSection, ProjectTab } from '../../lib/project/project-tabs';
 import type { SwcodeBasePlace, SwcodeBaseRead } from '../../types/swcode-base.types';
@@ -204,7 +201,7 @@ export class ProjectPage extends ScElement {
     empty: ref(JlEmpty),
     health: ref(ScCodeHealth),
     healthTab: ref<JlTabPanel>('.health-tab'),
-    list: ref('.sessions'),
+    list: ref(ScSessionList),
     newSession: ref<JlButton>('.new-session'),
     notifications: ref<JlSwitch>('.notifies'),
     outline: ref<JlOutline<ConfigSection>>('.outline'),
@@ -243,7 +240,7 @@ export class ProjectPage extends ScElement {
             name="sessions"
             label={PROJECT_TAB_LABELS.sessions.label}
             icon={PROJECT_TAB_LABELS.sessions.icon}>
-            <div class="sessions" />
+            <ScSessionList class="sessions" removable />
             <JlEmpty
               icon="message"
               heading="No sessions yet"
@@ -448,7 +445,7 @@ export class ProjectPage extends ScElement {
     this._refs.remove.hidden = !project;
     this._refs.pin.hidden = !project;
     const sessions = project ? sessionsInProject(project, allSessions()) : [];
-    this._refs.list.replaceChildren(...sessions.map((session) => this.rowOf(session)));
+    this._refs.list.groups.set([{ sessions }]);
     this._refs.empty.hidden = !project || sessions.length > 0;
     if (!project) {
       return;
@@ -748,22 +745,6 @@ export class ProjectPage extends ScElement {
       return;
     }
     this.loadSkills(this.route.id ?? '');
-  }
-
-  /** A session's row, its delete button asking first: a jl-* event does not bubble, so each row has its own. */
-  private rowOf(session: SessionSummary): Node {
-    const workflowBusy =
-      session.workflowRunId !== undefined
-      && session.workflowStepId === undefined
-      && allSessions().some(
-        (other) =>
-          other.workflowRunId === session.workflowRunId
-          && other.workflowStepId !== undefined
-          && liveStatus(other) !== 'idle'
-      );
-    const row = createElement(ScSessionRow, { props: { removable: true, session, workflowBusy } });
-    row.events.register('remove', (removed) => void deleteSession(removed));
-    return row;
   }
 
   /** The choices a new session starts with, the default preset shown as itself; whose they are, and the way back. */

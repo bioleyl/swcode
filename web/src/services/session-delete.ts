@@ -1,32 +1,24 @@
 import { confirmDialog } from '@syware/jlib';
 
+import { deleteQuestion } from '../lib/core/session-delete';
 import { daemon } from './daemon';
 
-import type { SessionKind, SessionSummary } from '../../../shared/protocol/session.schema';
+import type { SessionSummary } from '../../../shared/protocol/session.schema';
 
-/** What deleting a session takes, said in the dialog that asks first: a coding session leaves its project behind. */
-const DELETE_CONSEQUENCES: Readonly<Record<SessionKind, string>> = {
-  chat: 'Its conversation and its pictures go for good.',
-  code: 'Its conversation goes for good. Its project and files stay.',
-};
-const WORKFLOW_RUN_CONSEQUENCE =
-  'Its conversation, its run and every step session under it go for good. Its project and files stay.';
-const consequenceOf = (session: SessionSummary): string =>
-  session.workflowRunId !== undefined && session.workflowStepId === undefined
-    ? WORKFLOW_RUN_CONSEQUENCE
-    : DELETE_CONSEQUENCES[session.kind];
-
-/** Deletes a session once the person confirms, its conversation for good: whether it goes. */
-export async function deleteSession(session: SessionSummary): Promise<boolean> {
-  const confirmed = await confirmDialog({
-    confirmLabel: 'Delete',
-    heading: `Delete “${session.title}”?`,
-    text: consequenceOf(session),
-    tone: 'danger',
-  });
+/** Deletes sessions once the person confirms, in one question however many: whether they go. */
+export async function deleteSessions(sessions: readonly SessionSummary[]): Promise<boolean> {
+  if (sessions.length === 0) {
+    return false;
+  }
+  const confirmed = await confirmDialog({ confirmLabel: 'Delete', ...deleteQuestion(sessions), tone: 'danger' });
   if (!confirmed) {
     return false;
   }
-  daemon.send({ sessionId: session.id, type: 'deleteSession' });
+  for (const session of sessions) {
+    daemon.send({ sessionId: session.id, type: 'deleteSession' });
+  }
   return true;
 }
+
+/** Deletes a session once the person confirms, its conversation for good: whether it goes. */
+export const deleteSession = (session: SessionSummary): Promise<boolean> => deleteSessions([session]);

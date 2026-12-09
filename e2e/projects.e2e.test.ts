@@ -292,6 +292,52 @@ describe('a project’s page', () => {
     expect(new URL(page.url()).hash).toContain('/projects/');
   });
 
+  it('deletes the sessions selected with one question, and keeps the others', async () => {
+    const sent: readonly (readonly [string, string])[] = [
+      ['First', 'One.'],
+      ['Second', 'Two.'],
+      ['Third', 'Three.'],
+    ];
+    const rig = await start({
+      replies: [],
+      scripts: Object.fromEntries(sent.map(([words, answer]) => [words, [{ text: answer }]])),
+    });
+    const page = await rig.browser.newPage({ viewport: DESKTOP });
+    await page.goto(rig.link);
+    for (const [words, answer] of sent) {
+      await navItem(page, 'New session').click();
+      await settle(page);
+      await page.locator('home-page textarea').fill(words);
+      await page.locator('home-page textarea').press('Enter');
+      await page.getByText(answer, { exact: true }).waitFor();
+      await settle(page);
+    }
+    await navItem(page, basename(rig.workspace)).click();
+    await settle(page);
+    const rows = page.locator('project-page sc-session-row');
+    await expect.poll(() => rows.count()).toBe(3);
+
+    const list = page.locator('project-page sc-session-list');
+    await list.getByRole('button', { exact: true, name: 'Select' }).click();
+    await settle(page);
+    await list.getByRole('checkbox', { name: 'Select “First”' }).click();
+    // Pressing the row anywhere else ticks its box too, rather than opening the session.
+    await rows.getByRole('button', { exact: true, name: 'Second' }).click();
+    await page.evaluate('0');
+    await list.getByRole('button', { name: 'Delete 2 sessions' }).click();
+    await settle(page);
+    const confirm = page.locator('jl-confirm');
+    await confirm.getByText('Delete 2 sessions?').waitFor();
+    await confirm.getByRole('button', { exact: true, name: 'Delete' }).click();
+    await settle(page);
+
+    await expect.poll(() => rows.count()).toBe(1);
+    await rows.getByText('Third', { exact: true }).first().waitFor();
+    expect(new URL(page.url()).hash).toContain('/projects/');
+    // Done, the list is a list of links again.
+    await list.getByRole('button', { exact: true, name: 'Select' }).waitFor();
+  });
+
   it('keeps what its new sessions start with, until it goes back to the app’s defaults', async () => {
     const rig = await start({ replies: [{ text: 'Hello there.' }, { text: 'Going.' }] });
     const page = await openProject(rig);
