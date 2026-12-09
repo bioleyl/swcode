@@ -44,6 +44,7 @@ export type IconName =
   | 'moon'
   | 'network'
   | 'panel-close'
+  | 'paperclip'
   | 'panel-open'
   | 'pause'
   | 'pencil'

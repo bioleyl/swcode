@@ -111,6 +111,7 @@ jl-popover::part(base) {
   color: var(--jl-muted);
 }
 
+.attach,
 .play,
 .dictate,
 .stop,

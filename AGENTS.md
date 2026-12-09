@@ -295,6 +295,9 @@ Read `README.md` first.
 - A session's architecture scan must be canceled when the session is forgotten (`live.stopScan` in `daemon/sessions/turn.go`/`forget`): its save once wrote `<workspace>/.swcode/architecture.json`, which recreated a removed git worktree (the report now lives in the data folder, but a scan outliving its session is still wasted work) and made `TestASessionWorksInAGitWorktreeOfItsOwnWhichGoesWithIt` time out at 5 s.
 - The side panel's Accept dialog is created at the first acceptance (`acceptDialog()` in `sc-side-panel.tsx`), not in its template: a hidden `JlTextarea` in every `home-page`/`session-page` makes Playwright's broad `home-page textarea` selector resolve to two fields and breaks the e2e flows that type in the composer.
 
+- **On a phone, jlib's select is the native one, as wide as its longest option**: jlib gives `base-select` (which clips) only under `(hover: hover) and (pointer: fine)`, so a grid or flex track sized `auto` around a select takes its widest option's whole width — a long computer name, even one not shown, pushed the nav's computer pill out of a 248px drawer. `sc-nav`'s `.header` is `minmax(0, 1fr)` for it; a test of such layout needs `hasTouch: true, isMobile: true`, since a desktop page never shows the bug (`e2e/layout.e2e.test.ts`'s computer pill test).
+- The composer's paperclip (`.attach`, `sc-composer`) opens a hidden `<input type="file" accept="image/*" multiple>` (`.picker`), whose pictures go through `addPictures` like a paste or a drop: a phone can do neither. The e2e test takes the `filechooser` event.
+
 ## Commands
 
 - `npm run check` needs both toolchains on PATH: nvm's node (`~/.nvm/versions/node/v26.12.0/bin`) and the go.mod toolchain (`~/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/bin`) — the machine's `go` (1.18) can't parse go.mod, and `GOTOOLCHAIN` with a path doesn't help. Without node's folder `npx` is not found.

@@ -44,6 +44,7 @@ const LISTENING_PLACEHOLDER = 'Listening…';
 const DICTATE_HINT = 'Dictate';
 const STOP_DICTATING_HINT = 'Stop dictating';
 const DICTATION_FAILED = 'Dictation stopped';
+const ATTACH_HINT = 'Add pictures';
 const UNSEEN_NOTE = 'This model cannot see pictures: it is only told they are here.';
 const CHOICES_ICON_SIZE = 14;
 // The room the panel of choices keeps above the chip: jlib's 6 px gap and a little air, so it scrolls there.
@@ -183,6 +184,7 @@ export class ScComposer extends ScElement {
   ]);
 
   private readonly _refs = this.useRefs((ref) => ({
+    attach: ref<JlButton>('.attach'),
     box: ref<HTMLFormElement>('form'),
     choices: ref(ScSessionChoices),
     choicesChip: ref<HTMLButtonElement>('.choices'),
@@ -192,6 +194,7 @@ export class ScComposer extends ScElement {
     context: ref('.context'),
     dictate: ref<JlButton>('.dictate'),
     help: ref(ScCommandHelp),
+    picker: ref<HTMLInputElement>('.picker'),
     pictureNote: ref('.picture-note'),
     pictures: ref('.pictures'),
     play: ref<JlButton>('.play'),
@@ -258,6 +261,8 @@ export class ScComposer extends ScElement {
             </button>
             <ScSessionChoices />
           </JlPopover>
+          <JlButton class="attach" icon="paperclip" hint={ATTACH_HINT} variant="ghost" />
+          <input class="picker" type="file" accept="image/*" multiple hidden />
           <span class="context" />
           <JlButton class="play" icon="gamepad" hint="Play while it works" variant="ghost" hidden />
           <JlButton class="dictate" icon="mic" hint={DICTATE_HINT} variant="ghost" hidden />
@@ -294,6 +299,9 @@ export class ScComposer extends ScElement {
     this.on(this._refs.text, 'paste', (event) => this.take(event, event.clipboardData));
     this.on(this._refs.box, 'dragover', (event) => event.preventDefault());
     this.on(this._refs.box, 'drop', (event) => this.take(event, event.dataTransfer));
+    // A phone can neither paste nor drop a picture: the paperclip opens its own picker, its camera or its photos.
+    this._refs.attach.events.register('press', () => this._refs.picker.click());
+    this.on(this._refs.picker, 'change', () => this.picked());
     // A choice picked in the panel: shown at once, and said to the page, which tells the daemon.
     this._refs.choices.events.register('preset', (preset) => {
       this.preset.set(preset);
@@ -537,6 +545,14 @@ export class ScComposer extends ScElement {
       return;
     }
     event.preventDefault();
+    void this.addPictures(files);
+  }
+
+  /** Pictures chosen with the paperclip join the message; the picker is emptied, so the same one can be chosen again. */
+  private picked(): void {
+    const { picker } = this._refs;
+    const files = [...(picker.files ?? [])].filter(isPicture);
+    picker.value = '';
     void this.addPictures(files);
   }
 

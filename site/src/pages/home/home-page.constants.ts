@@ -134,7 +134,7 @@ export const HOME_PHONE_POINTS: ReadonlyArray<string> = [
 export const HOME_CHAT_POINTS: ReadonlyArray<string> = [
   'Searches and reads the web, and draws pictures with a stable-diffusion server.',
   'Touches no files and runs no commands: a conversation, nothing more.',
-  'Paste pictures for models that see, dictate with the microphone, queue messages while it answers.',
+  'Paste or pick pictures for models that see, dictate with the microphone, queue messages while it answers.',
 ];
 
 /** Where swcode runs, with what to download for each. */

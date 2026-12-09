@@ -89,7 +89,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         points: [
           'It searches and reads the web, and draws pictures when you give swcode a stable-diffusion server.',
           'It touches no files and runs no commands.',
-          'Paste or drop pictures for models that see them, and dictate with the microphone.',
+          'Paste, drop or pick pictures with the paperclip for models that see them, and dictate with the microphone.',
           'Answers are drawn with highlighted code, tables and lists, and every code block copies with a press.',
         ],
         shot: 'chat',

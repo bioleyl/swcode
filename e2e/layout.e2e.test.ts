@@ -44,6 +44,34 @@ describe('on a phone', () => {
     const tabs = await page.locator('jl-tab-bar').boundingBox();
     expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(Math.round(tabs?.y ?? 0));
   });
+
+  it('keeps the computer pill as wide as the nav, whatever the length of a computer’s name', async () => {
+    const rig = await start({ replies: [] });
+    // A phone's select is the native one, as wide as its longest option: a computer with a long name, never shown.
+    const longName = 'Docuteam laptop of the office downstairs, by the window';
+    const stored = JSON.stringify({
+      computers: [{ address: 'http://127.0.0.1:9', id: 'far', name: longName, token: 'none' }],
+      current: 'local',
+    });
+    const page = await rig.browser.newPage({ hasTouch: true, isMobile: true, viewport: PHONE });
+    await page.addInitScript(`localStorage.setItem('swcode.computers', ${JSON.stringify(stored)})`);
+    await page.goto(rig.link);
+    await settle(page);
+    await page
+      .getByRole('button', { name: /menu|navigation/i })
+      .first()
+      .tap();
+    await page.locator('sc-computer-switch option', { hasText: longName }).waitFor({ state: 'attached' });
+
+    const rightOf = async (selector: string): Promise<number> => {
+      const box = await page.locator(selector).boundingBox();
+      return Math.round((box?.x ?? 0) + (box?.width ?? 0));
+    };
+    // The drawer slides in: measured once it stands.
+    await expect.poll(async () => (await page.locator('sc-nav').boundingBox())?.x).toBe(0);
+    expect(await rightOf('sc-computer-switch .where')).toBeLessThanOrEqual(await rightOf('sc-nav'));
+    expect(await overflow(page)).toBe(0);
+  });
 });
 
 describe('a long conversation', () => {

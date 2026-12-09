@@ -195,9 +195,9 @@ export default class GuidePage extends Jadis {
         </ul>,
         <h3>The composer</h3>,
         <p>
-          Paste or drop pictures for models that see them, dictate with the microphone, and keep typing while a
-          turn runs: your messages are queued, and <strong>Send now</strong> stops the turn to take them at once.
-          Below it, pick the preset, the permission mode and how much the model thinks.
+          Paste, drop or pick pictures with the paperclip for models that see them, dictate with the microphone,
+          and keep typing while a turn runs: your messages are queued, and <strong>Send now</strong> stops the turn
+          to take them at once. Below it, pick the preset, the permission mode and how much the model thinks.
         </p>,
         <table>
           <thead>
