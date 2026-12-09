@@ -2,6 +2,33 @@
 
 All notable changes to swcode are documented here.
 
+## [0.21.0] - 2026-12-09
+
+### Added
+
+- **Code health is a project tab of its own**: the switch, what is left to decide and what was accepted, a preset (Recommended, Strict, Custom), the analyses in three groups (History, Your rules, Functions) with each one's thresholds beside it, and the layers and forbidden dependencies written in a dialog.
+- Files that change together in git are the one structural problem: a pair is told with the way each file reaches the other through its imports, or as two files not joined at all, and `codehealth { problem }` explains it with the imports and the latest commits that changed both.
+- Files that use each other are found through type imports too, with the import whose removal leaves the smallest circle; a hotspot no test reaches asks for a test first.
+- The nav has a **Now** section of what needs you (waiting, then working, then done and not seen), the open sessions are tabs above the page (`Alt+1…9`, `Alt+N` for the next waiting), and a phone switches sessions from a sheet or a swipe on its top bar.
+- A project has a colour, a mark of two initials and a pin in the nav; quiet projects fold under one row.
+- The session's side panel opens on a summary (context ring, model and llm-server, git, speed) with parts for activity, terminals, pins and Code health; the llm-servers and the build moved to a status bar.
+- A project's Config is one page of sections with an outline and an address per section.
+- The website (`site/`), prerendered from Jadis and jlib pages, with new screenshots of the app.
+- The README and the website's guide describe Code health: each analysis, its defaults, your rules and what the agent does with it.
+
+### Changed
+
+- jlib 0.20.1.
+- The folder analyses (circles, hubs, instability, orphans, chains, twins, size, untested) are gone: they needed exemption after exemption and found nothing that cost. Which folder uses which is a map, not a problem.
+- Generated files of any language are left out of the scan, and a scan reads its files in bulk and parses on every core (a WSL project's re-read went from 21 s to under 2).
+- Every save of a project's Code health reaches the open pages, wherever it was made.
+- The workflow editor is a canvas and one inspector; a message's pin stands in the margin.
+
+### Fixed
+
+- The Review button's count follows the workspace during a turn and matches what the Changes dialog lists: a commit the agent made mid-turn left it showing files that were already committed.
+- The side panel's Code health count matches the Code health tab's.
+
 ## [0.20.0] - 2026-12-08
 
 ### Added

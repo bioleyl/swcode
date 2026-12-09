@@ -1,13 +1,11 @@
-# swcode 0.20.0
+# swcode 0.21.0
 
-Released 2026-12-08.
+Released 2026-12-09.
 
-The architecture analyses are now **Code health**: the Config tab, the side panel and the conversation say so, and the agent's tool is `codehealth`. They cover more than folders now — functions, copies, the code's history — and this release is about making the agent use them well.
+**Code health says less, and only where something costs.** The folder analyses — circles, hubs, instability, orphans, chains, twins, big and untested folders — are gone: each needed exemption after exemption and found nothing worth a change. What is left is what costs: files that keep changing together in git, files that use each other (types included), hotspots, and your own rules and function limits. A pair of files is explained by the imports that join them and the commits that changed both, so you and the agent see what a better structure would make small. Code health is now a tab of the project, with a preset, each analysis's thresholds beside it, and your layers and forbidden dependencies.
 
-**Each edit is told what it did.** After every `edit` or `write`, the result names the problems the edit brought, with their ids and what could be done, and how many it fixed. An edit that fixes one problem by bringing another is told it only moved it, and to undo it or tell you rather than chase the new one. A false positive is accepted with `acceptproblem` and a reason, and the Accepted problems tab shows which ones the agent let go.
+**What needs you, at a glance.** The nav's new **Now** section lists the sessions waiting for you, then those working, then those done and not yet seen. The sessions you open are tabs above the page (`Alt+1…9`, and `Alt+N` for the next one waiting). On a phone, a chip in the top bar opens the same list, and a swipe steps between sessions. Projects get a colour, two initials and a pin; the quiet ones fold away.
 
-**No more chasing.** A real session spent a night on 95 reports that always said "8 things worth a decision". Reports now say how many problems are left and what changed since the last read; a folder is reported against the whole project, so its parts are no longer orphans for want of their users; a circle made smaller is no new problem; and pages and views are no hubs. The agent is asked to fix what is small and in the code it is writing, tell you the rest, and stop when the count stops going down. At most three edits a turn are told, each problem once, and the note at the start of the next turn asks it to report, not to start a fix you did not ask for.
+**A calmer session page.** The side panel opens on a summary — how much context is used, the model and its server, git, the speed — and parts for activity, terminals, pins and Code health. The llm-servers moved to a status bar, a project's Config is one page with an outline, and the workflow editor is a canvas with one inspector.
 
-**Nothing in your project.** The kept report and your decisions live in swcode's data folder (`~/.swcode/architecture/`), one file per project, instead of `.swcode/architecture.json` in the project. An old one moves over the first time the project is read.
-
-Also: five more analyses (hotspots, copied functions, knowledge held by one author, stable folders depending on unstable ones, forbidden dependencies), every threshold changeable per project, function problems named by file and type, Android manifest classes read as ways in, and globs, package.json entry points and renamed files followed.
+Also: jlib 0.20.1, faster scans (a WSL project's re-read from 21 s to under 2), generated files left out in every language, and the Review button's count now follows commits the agent makes mid-turn. swcode has a website too, built from the same components, and its guide and the README now explain Code health: each analysis, its defaults, and what the agent does with it.
