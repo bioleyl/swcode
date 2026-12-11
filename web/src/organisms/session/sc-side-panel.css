@@ -6,7 +6,6 @@
   border-left: 1px solid var(--jl-line);
   background: var(--jl-surface-2);
   overflow: hidden;
-  scrollbar-gutter: stable;
 }
 
 /* The summary, always shown: the context's ring beside what one glances at. */
