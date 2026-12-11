@@ -48,9 +48,8 @@ export const folderName = (path: string): string =>
 
 /**
  * How fast the model wrote its last reply and how much of the prompt llm-server had kept from the request before,
- * in a line: "38 tokens/s · 92% of the prompt from the cache". Only what llm-server said; nothing when it said
- * neither. A low share of the cache means something changed the start of the conversation, and the whole prompt
- * was processed again.
+ * in a line: "38 tokens/s · 92% cached". Only what llm-server said; nothing when it said neither. A low share of the
+ * cache means something changed the start of the conversation, and the whole prompt was processed again.
  */
 export function speedLine(usage: Usage | undefined): string {
   if (usage === undefined) {
@@ -63,7 +62,7 @@ export function speedLine(usage: Usage | undefined): string {
   const cached =
     usage.cachedTokens === undefined || usage.promptTokens <= 0
       ? []
-      : [`${percent(usage.cachedTokens, usage.promptTokens)}% of the prompt from the cache`];
+      : [`${percent(usage.cachedTokens, usage.promptTokens)}% cached`];
   return [...speed, ...cached].join(' · ');
 }
 

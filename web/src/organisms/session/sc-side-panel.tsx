@@ -122,6 +122,7 @@ export class ScSidePanel extends ScElement {
   /** What git says of the session's folder, in a few words: its branch, ahead or behind, what changed. */
   readonly git = this.useChange('', (line) => {
     this._refs.git.textContent = line;
+    this._refs.git.title = line;
     this._refs.git.hidden = line === '';
   });
   /** The prompt tokens of the last reply: the conversation so far. */
@@ -129,6 +130,7 @@ export class ScSidePanel extends ScElement {
   /** How fast the last reply came and how much of its prompt was kept, as llm-server said; empty when it did not. */
   readonly speed = this.useChange('', (line) => {
     this._refs.speed.textContent = line;
+    this._refs.speed.title = line;
     this._refs.speed.hidden = line === '';
   });
   /** The session's main model, as its llm-server says now: the context it holds, and the model before any request. */
@@ -559,11 +561,13 @@ export class ScSidePanel extends ScElement {
     const main = this.main.get();
     const capacity = main?.contextTokens;
     this._refs.used.textContent = tokens(used);
-    this._refs.of.textContent = capacity ? `of ${tokens(capacity)} tokens` : 'tokens';
+    this._refs.of.textContent = capacity ? `/ ${tokens(capacity)} tokens` : 'tokens';
     this._refs.ring.max.set(capacity ?? 1);
     this._refs.ring.value.set(capacity ? Math.min(used, capacity) : 0);
     this._refs.ring.tone.set(contextTone(used, capacity));
-    this._refs.model.textContent = modelLine(main, this.daemon.get());
+    const model = modelLine(main, this.daemon.get());
+    this._refs.model.textContent = model;
+    this._refs.model.title = model;
   }
 }
 

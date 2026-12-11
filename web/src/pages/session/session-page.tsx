@@ -673,7 +673,8 @@ export class SessionPage extends ScElement {
     this._git = state;
     // The info button's dialog says the same, and is kept true to while it is open.
     this._refs.info.git.set(state);
-    this._refs.panel.git.set(gitLine(state)?.text ?? '');
+    // The panel says the branch alone: a folder in no repository has nothing worth a line there.
+    this._refs.panel.git.set(state.repository && !state.problem ? (gitLine(state)?.text ?? '') : '');
     this._refs.reviewOpen.label.set(state.changed > 0 ? `Review ${state.changed}` : 'Review');
   }
 
