@@ -416,6 +416,7 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.statusRoutes(mux)
 	a.imageRoutes(mux)
+	a.mockupRoutes(mux)
 	a.pairingRoutes(mux)
 	a.settingsRoutes(mux)
 	a.modelRoutes(mux)

@@ -11,6 +11,7 @@ import * as choices from '../shared/protocol/choices.schema.js';
 import * as desktop from '../shared/protocol/desktop.schema.js';
 import * as endpoints from '../shared/protocol/endpoints.js';
 import * as messages from '../shared/protocol/messages.schema.js';
+import * as mockup from '../shared/protocol/mockup.schema.js';
 import * as models from '../shared/protocol/models.schema.js';
 import * as pairing from '../shared/protocol/pairing.schema.js';
 import * as picture from '../shared/protocol/picture.schema.js';
@@ -34,6 +35,7 @@ const MODULES: readonly Record<string, unknown>[] = [
   skill,
   session,
   messages,
+  mockup,
   models,
   settings,
   update,

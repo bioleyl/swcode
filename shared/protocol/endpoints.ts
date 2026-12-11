@@ -17,6 +17,9 @@ export const ENDPOINTS = {
   images: '/api/images',
   // GET the MCP servers the daemon reaches and where each stands; POST reads their file again.
   mcp: '/api/mcp',
+  // GET /api/mockups/<session>: the UI proposals the agent drew, newest first; GET /api/mockups/<session>/<name>
+  // shows one, its scripts held back.
+  mockups: '/api/mockups',
   // GET the llm-servers and the presets, with their keys; PUT them all, in use at once.
   models: '/api/models',
   // POST a pairing number, without a token: the app that shows it gets a token of its own. Open to anyone, the number

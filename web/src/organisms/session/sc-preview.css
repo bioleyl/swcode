@@ -1,0 +1,28 @@
+:host {
+  display: contents;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-3);
+}
+
+.choose {
+  max-width: 360px;
+}
+
+/* The proposal fills its dialog, as a whole window wide and most of it tall. */
+.frame {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: min(72vh, 760px);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-md);
+  background: var(--jl-surface);
+}
+
+[hidden] {
+  display: none;
+}

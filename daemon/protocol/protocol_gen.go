@@ -79,7 +79,7 @@ var SessionKinds = []SessionKind{SessionKindCode, SessionKindChat}
 
 var SessionStatuses = []SessionStatus{SessionStatusIdle, SessionStatusWorking, SessionStatusWaiting}
 
-var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
+var ToolNames = []ToolName{ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameMockup, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp}
 
 var TurnOutcomes = []TurnOutcome{TurnOutcomeDone, TurnOutcomeStopped, TurnOutcomeFailed, TurnOutcomeLimit}
 
@@ -122,6 +122,7 @@ const (
 	EndpointHealth               = "/api/health"
 	EndpointImages               = "/api/images"
 	EndpointMcp                  = "/api/mcp"
+	EndpointMockups              = "/api/mockups"
 	EndpointModels               = "/api/models"
 	EndpointPairing              = "/api/pairing"
 	EndpointPairingPending       = "/api/pairing/pending"
@@ -427,6 +428,7 @@ const (
 	ToolNameWebfetch           ToolName = "webfetch"
 	ToolNameImage              ToolName = "image"
 	ToolNameDraw               ToolName = "draw"
+	ToolNameMockup             ToolName = "mockup"
 	ToolNameOutput             ToolName = "output"
 	ToolNameKill               ToolName = "kill"
 	ToolNameTerminal           ToolName = "terminal"
@@ -453,7 +455,7 @@ const (
 // Valid tells whether v is one of the ToolName values.
 func (v ToolName) Valid() bool {
 	switch v {
-	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
+	case ToolNameRead, ToolNameWrite, ToolNameEdit, ToolNameBash, ToolNameGrep, ToolNameGlob, ToolNameAgent, ToolNamePlan, ToolNameQuestion, ToolNameWebsearch, ToolNameWebfetch, ToolNameImage, ToolNameDraw, ToolNameMockup, ToolNameOutput, ToolNameKill, ToolNameTerminal, ToolNameReadterminal, ToolNameSkill, ToolNameNotes, ToolNameArchitecture, ToolNameAcceptproblem, ToolNameTodo, ToolNameClosetodo, ToolNameWorkflow, ToolNameHandoff, ToolNameSaveskill, ToolNameScreenshot, ToolNameBrowseropen, ToolNameBrowsersnapshot, ToolNameBrowserclick, ToolNameBrowsertype, ToolNameBrowserscreenshot, ToolNameBrowserdiagnostics, ToolNameMcp:
 		return true
 	}
 	return false
@@ -6304,6 +6306,19 @@ func (v SourceStatus) MarshalJSON() ([]byte, error) {
 	p := plain(v)
 	if p.Models == nil {
 		p.Models = []string{}
+	}
+	return json.Marshal(p)
+}
+
+type MockupList struct {
+	Names []string `json:"names"`
+}
+
+func (v MockupList) MarshalJSON() ([]byte, error) {
+	type plain MockupList
+	p := plain(v)
+	if p.Names == nil {
+		p.Names = []string{}
 	}
 	return json.Marshal(p)
 }

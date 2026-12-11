@@ -102,12 +102,13 @@ func cached(response http.ResponseWriter, request *http.Request, name string, pl
 	return true
 }
 
-// pagePolicy is what the app's page may load and run: its own files, nothing written into the page, and nothing
-// in a frame. It talks to this daemon and to the other computers its browser paired with, at their own addresses,
-// and shows their pictures. Styles written into the page stay allowed: the terminal draws with them.
+// pagePolicy is what the app's page may load and run: its own files, nothing written into the page, and nothing in a
+// frame but a paired computer's daemon, which shows a session's proposals there. It talks to this daemon and to the
+// other computers its browser paired with, at their own addresses, and shows their pictures. Styles written into the
+// page stay allowed: the terminal draws with them.
 const pagePolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' http: https: ws: wss:; " +
-	"object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+	"frame-src 'self' http: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 // protect says what a browser may do with a file of the app: never guess its type, and for the page, never run a
 // script from elsewhere nor show it in another site's frame, where a click could be led astray.

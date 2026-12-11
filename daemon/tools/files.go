@@ -16,8 +16,8 @@ const (
 	hereName   = "."
 )
 
-// isInside tells whether a path is the root or under it, in the host's path style.
-func isInside(paths hosts.Paths, root, path string) bool {
+// IsInside tells whether a path is the root or under it, in the host's path style.
+func IsInside(paths hosts.Paths, root, path string) bool {
 	fromRoot := paths.Rel(root, path)
 	return !paths.IsAbs(fromRoot) && fromRoot != parentName && !strings.HasPrefix(fromRoot, parentName+paths.Separator())
 }
@@ -25,7 +25,7 @@ func isInside(paths hosts.Paths, root, path string) bool {
 // rootOf is the root a path is in: the workspace, or the scratch folder.
 func rootOf(tc *Context, path string) string {
 	for _, root := range []string{tc.Workspace, tc.Scratch} {
-		if root != "" && isInside(tc.Host.Paths(), root, path) {
+		if root != "" && IsInside(tc.Host.Paths(), root, path) {
 			return root
 		}
 	}
@@ -42,7 +42,7 @@ func outsideProblem(tc *Context, input string) string {
 // WorkspacePath is a path as people and the model read it: from the workspace, or whole when it is elsewhere (the
 // scratch folder).
 func WorkspacePath(paths hosts.Paths, workspace, path string) string {
-	if !isInside(paths, workspace, path) {
+	if !IsInside(paths, workspace, path) {
 		return path
 	}
 	if relative := paths.Rel(workspace, path); relative != "" {
@@ -68,7 +68,7 @@ func resolveTarget(ctx context.Context, tc *Context, input string) (string, stri
 	if err != nil {
 		return "", err.Error()
 	}
-	if !isInside(paths, root, real) {
+	if !IsInside(paths, root, real) {
 		return "", fmt.Sprintf("%s leads outside %s through a link.", input, folder)
 	}
 	return path, ""

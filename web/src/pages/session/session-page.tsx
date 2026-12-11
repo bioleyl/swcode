@@ -21,6 +21,7 @@ import { ScComposer } from '../../organisms/sc-composer';
 import { ScConversation } from '../../organisms/sc-conversation';
 import { ScPeek } from '../../organisms/sc-peek';
 import { ScPlan } from '../../organisms/sc-plan';
+import { ScPreview } from '../../organisms/sc-preview';
 import { ScReview } from '../../organisms/sc-review';
 import { ScSessionInfo } from '../../organisms/sc-session-info';
 import { ScSidePanel } from '../../organisms/sc-side-panel';
@@ -75,6 +76,7 @@ const NO_PROJECT = 'This session works in no project: a todo needs one.';
 // A share of the context, as the header words it.
 const PERCENT = 100;
 const REVIEW_HINT = 'What the workspace has uncommitted, to review and commit';
+const PREVIEW_HINT = 'The UI/UX proposals the agent drew for this session';
 const INFO_HINT = 'Where this session works: its git, its project and its computer';
 const COMMITTED = 'The changes are committed';
 const VISIBILITY_CHANGE = 'visibilitychange';
@@ -283,6 +285,8 @@ export class SessionPage extends ScElement {
     panelToggle: ref<JlButton>('.panel-toggle'),
     peek: ref(ScPeek),
     plan: ref(ScPlan),
+    preview: ref(ScPreview),
+    previewOpen: ref<JlButton>('.preview'),
     problem: ref(JlAlert),
     remove: ref<JlButton>('.delete'),
     review: ref(ScReview),
@@ -328,6 +332,15 @@ export class SessionPage extends ScElement {
                 hint={REVIEW_HINT}
                 hidden
               />
+              <JlButton
+                class="preview"
+                icon="image"
+                label="Preview"
+                variant="ghost"
+                size="sm"
+                hint={PREVIEW_HINT}
+                hidden
+              />
               <button class="context-chip" type="button" hidden>
                 <JlProgressRing class="header-ring" size={18} thickness={3} label="Context used" />
                 <span class="context-share" />
@@ -349,6 +362,7 @@ export class SessionPage extends ScElement {
         </div>
         <ScArcade />
         <ScReview />
+        <ScPreview />
         <ScSessionInfo />
         <JlDrawer class="panel-drawer" heading="Session" placement="right" size="sm" />
       </>
@@ -503,6 +517,7 @@ export class SessionPage extends ScElement {
     );
     this._refs.remove.events.register('press', () => void this.deleteSession());
     this.wireReview();
+    this.wirePreview();
     this.wireInfo();
     this.wireArchitecture();
     this._refs.panelToggle.events.register('press', () => this.togglePanel());
@@ -527,6 +542,11 @@ export class SessionPage extends ScElement {
     review.events.register('commit', (message) =>
       daemon.send({ message, sessionId: this._sessionId, type: 'commitChanges' })
     );
+  }
+
+  /** The proposals the agent drew: its button opens them, the newest shown. */
+  private wirePreview(): void {
+    this._refs.previewOpen.events.register('press', () => this._refs.preview.open(this._sessionId));
   }
 
   /**
@@ -990,6 +1010,7 @@ export class SessionPage extends ScElement {
     const coding = session !== undefined && kind === 'code';
     this._refs.infoOpen.hidden = !coding;
     this._refs.reviewOpen.hidden = !coding;
+    this._refs.previewOpen.hidden = !coding;
     this.renderCrumb(session);
     if (!this._gitAsked) {
       this.askGit();

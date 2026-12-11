@@ -137,6 +137,13 @@ const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
     question: 'Call this tool of an MCP server?',
     writing: 'Calling an MCP server',
   },
+  mockup: {
+    doing: 'Drawing a proposal',
+    icon: 'image',
+    name: 'Mockup',
+    question: 'Draw this proposal?',
+    writing: 'Drawing a proposal',
+  },
   notes: {
     doing: 'Noting',
     icon: 'book-plus',
@@ -313,6 +320,7 @@ const GRANTS: Readonly<Record<ToolName, (summary: string, outside: boolean) => G
   image: edits,
   kill: never,
   mcp: serverGrant,
+  mockup: edits,
   notes: edits,
   output: never,
   plan: never,
