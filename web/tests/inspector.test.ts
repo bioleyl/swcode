@@ -6,13 +6,20 @@ import { sessionsLine } from '../src/lib/view/status-bar';
 import type { SessionStatus, SessionSummary } from '../../shared/protocol/session.schema';
 
 describe('partOptions', () => {
-  it('always offers the activity, the other parts only when they have something, and counts what each holds', () => {
+  it('always offers the activity, the other parts only when they have something, each named in a word', () => {
     expect(
-      partOptions({ activity: 0, health: undefined, pins: 0, preview: undefined, terminals: undefined })
-    ).toEqual([{ label: 'Activity', value: 'activity' }]);
-    expect(
-      partOptions({ activity: 2, health: 4, pins: 1, preview: 2, terminals: 0 }).map((each) => each.label)
-    ).toEqual(['Activity 2', 'Terminals', 'Pins 1', 'Preview 2', 'Health 4']);
+      partOptions({ activity: 0, health: undefined, pins: 0, preview: undefined, terminals: undefined }).map(
+        (each) => each.value
+      )
+    ).toEqual(['activity']);
+    const all = partOptions({ activity: 2, health: 4, pins: 1, preview: 2, terminals: 0 });
+    expect(all.map((each) => [each.value, each.label])).toEqual([
+      ['activity', 'Activity'],
+      ['terminals', 'Terminals'],
+      ['pins', 'Pins'],
+      ['preview', 'Preview'],
+      ['health', 'Health'],
+    ]);
   });
 });
 

@@ -19,16 +19,14 @@ const WARN_SHARE = 0.75;
 const DANGER_SHARE = 0.9;
 
 /**
- * The choices of the parts the panel has, each saying how much it holds; a part with nothing to offer (`undefined`:
- * the terminals of a chat, the code health of a project without it, pins nobody made) is left out, the activity never.
+ * The choices of the parts the panel has, named in a word: the count is the badge beside the select, not part of the
+ * name. A part with nothing to offer (`undefined`: the terminals of a chat, the code health of a project without it,
+ * pins nobody made) is left out, the activity never.
  */
 export const partOptions = (held: Readonly<Record<PanelPart, number | undefined>>): SelectOption<PanelPart>[] =>
   PANEL_PARTS.filter(
     (part) => part === 'activity' || (held[part] !== undefined && (part !== 'pins' || held[part] > 0))
-  ).map((part) => {
-    const count = held[part] ?? 0;
-    return { label: count === 0 ? PART_LABELS[part] : `${PART_LABELS[part]} ${count}`, value: part };
-  });
+  ).map((part) => ({ label: PART_LABELS[part], value: part }));
 
 /** The ring's tone: the accent, then a warning past three quarters of the context, then danger past nine tenths. */
 export function contextTone(used: number, capacity: number | undefined): ProgressTone {

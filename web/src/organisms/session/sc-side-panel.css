@@ -48,9 +48,30 @@
   font-size: 12px;
 }
 
-/* The picker of the part below: as wide as the panel, one line whatever the counts. */
-.parts {
-  width: 100%;
+/* The picker of the part below: the select takes the room, the count of the part shown is a badge beside it. */
+.picker {
+  display: flex;
+  align-items: center;
+  gap: var(--jl-space-2);
+}
+
+.picker .parts {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 7px;
+  border: 1px solid var(--jl-line);
+  border-radius: 999px;
+  background: var(--jl-surface-2);
+  color: var(--jl-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
 }
 
 /* One part at a time, under the picker. */

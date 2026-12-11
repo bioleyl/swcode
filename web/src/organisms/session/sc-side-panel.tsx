@@ -61,11 +61,11 @@ type SessionJob = SessionSummary['jobs'][number];
 /**
  * Beside a session on a wide screen, an inspector: on top, always, a summary of what one glances at — how full the
  * context is (a ring that turns orange, then red), the model and its llm-server, the branch, the speed of the last
- * reply; under it one part at a time, picked in a select whose choices say how much each holds: the activity (the
- * agents at work and the commands they left running), the project's terminals, the pins, the UI proposals the agent
- * drew, and the project's code health when its tool is on. The activity shows by itself when subagents start. `stopJob`
- * asks to stop a command; a terminal row opens it, and its own button closes it; a subagent's row opens its task,
- * model, state and calls; a proposal's row opens it in the Preview dialog.
+ * reply; under it one part at a time, picked in a select that names it in a word, with a badge beside it for how much
+ * the part shown holds: the activity (the agents at work and the commands they left running), the project's terminals,
+ * the pins, the UI proposals the agent drew, and the project's code health when its tool is on. The activity shows by
+ * itself when subagents start. `stopJob` asks to stop a command; a terminal row opens it, and its own button closes it;
+ * a subagent's row opens its task, model, state and calls; a proposal's row opens it in the Preview dialog.
  */
 export class ScSidePanel extends ScElement {
   static readonly selector = 'sc-side-panel';
@@ -151,6 +151,7 @@ export class ScSidePanel extends ScElement {
   private readonly _refs = this.useRefs((ref) => ({
     activity: ref('.main .activity'),
     architectureWhen: ref('.when'),
+    count: ref('.count'),
     details: ref(ScAgentDetails),
     git: ref('.git'),
     jobs: ref('.jobs'),
@@ -183,7 +184,10 @@ export class ScSidePanel extends ScElement {
             <p class="speed" hidden />
           </div>
         </section>
-        <JlSelect<PanelPart> class="parts" size="sm" label="Show in the panel" />
+        <div class="picker">
+          <JlSelect<PanelPart> class="parts" size="sm" label="Show in the panel" />
+          <span class="count" hidden />
+        </div>
         <div class="part" data-part="activity">
           <div class="agent main">
             <span class="dot" aria-hidden="true" />
@@ -241,16 +245,21 @@ export class ScSidePanel extends ScElement {
    * of a chat, the code health of a project without it); the part shown falls back to the activity when its choice goes.
    */
   private renderParts(): void {
-    const options = partOptions({
+    const held = {
       activity: this.agents.get().length + this.jobs.get().length,
       health: this.openProblems()?.length,
       pins: this.pins.get().length,
       preview: this.mockups.get().length === 0 ? undefined : this.mockups.get().length,
       terminals: this.canTerminal.get() ? this.terminals.get().length : undefined,
-    });
+    };
+    const options = partOptions(held);
     const shown = options.some((option) => option.value === this._part) ? this._part : 'activity';
     this._refs.parts.options.set(options);
     this._refs.parts.value.set(shown);
+    // The count of the part shown, as a badge: the name of the part stays a word in the select.
+    const count = held[shown] ?? 0;
+    this._refs.count.textContent = count === 0 ? '' : String(count);
+    this._refs.count.hidden = count === 0;
     for (const part of PANEL_PARTS) {
       this.getElement<HTMLElement>(`.part[data-part="${part}"]`).hidden = part !== shown;
     }
