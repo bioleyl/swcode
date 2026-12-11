@@ -1,14 +1,15 @@
 import { css } from '@jadis/core';
-import { JlAlert, JlButton, JlDialog, JlEmpty, JlSelect } from '@syware/jlib';
+import { confirmDialog, JlAlert, JlButton, JlDialog, JlEmpty, JlSelect } from '@syware/jlib';
 
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
-import { mockupUrl, readMockups } from '../../services/mockups';
+import { mockupUrl, readMockups, removeMockup } from '../../services/mockups';
 import styles from './sc-mockup.css?inline';
 
 const NO_PROPOSAL = 'No proposal yet';
 const NO_PROPOSAL_TEXT =
   'Ask the agent how a screen or a flow should look: it draws one, and this panel shows it.';
 const READ_FAILED = 'The proposals could not be read. Try again.';
+const REMOVE_FAILED = 'The mockup could not be removed.';
 
 /**
  * The UI/UX proposals the agent drew for a session, one HTML page in a dialog: the names come from the daemon, the
@@ -17,9 +18,13 @@ const READ_FAILED = 'The proposals could not be read. Try again.';
 export class ScMockup extends ScElement {
   static readonly selector = 'sc-mockup';
 
+  readonly events = this.useEvents<{ removed: string }>();
+
   private _sessionId = '';
   // The proposal to show, as the panel asked for it, or the last one shown: a refresh keeps it.
   private _wanted = '';
+  // The proposals the daemon listed last: a removal leaves the next one, or none.
+  private _names: string[] = [];
 
   private readonly _refs = this.useRefs((ref) => ({
     choose: ref<JlSelect<string>>('.choose'),
@@ -29,6 +34,7 @@ export class ScMockup extends ScElement {
     frame: ref<HTMLIFrameElement>('.frame'),
     problem: ref(JlAlert),
     refresh: ref<JlButton>('.refresh'),
+    remove: ref<JlButton>('.remove'),
   }));
 
   templateHtml(): Node {
@@ -40,6 +46,7 @@ export class ScMockup extends ScElement {
           <JlEmpty class="empty" icon="image" heading={NO_PROPOSAL} description={NO_PROPOSAL_TEXT} hidden />
           <iframe class="frame" title="Proposal" attrs={{ referrerpolicy: 'no-referrer', sandbox: '' }} hidden />
         </div>
+        <JlButton slot="actions" class="remove" label="Remove" variant="ghost" disabled />
         <JlButton slot="actions" class="close" label="Close" />
         <JlButton slot="actions" class="refresh" icon="refresh" label="Refresh" />
       </JlDialog>
@@ -53,6 +60,7 @@ export class ScMockup extends ScElement {
   onConnect(): void {
     this._refs.close.events.register('press', () => this._refs.dialog.close());
     this._refs.refresh.events.register('press', () => void this.refresh());
+    this._refs.remove.events.register('press', () => void this.removeProposal());
     this._refs.choose.events.register('change', (name) => this.showPage(name));
   }
 
@@ -82,14 +90,46 @@ export class ScMockup extends ScElement {
   private draw(names: string[] | undefined): void {
     this.say(names === undefined ? READ_FAILED : '');
     const shown = names ?? [];
+    this._names = shown;
     this._refs.choose.options.set(shown.map((name) => ({ label: name, value: name })));
     this._refs.choose.hidden = shown.length < 2;
+    this._refs.remove.disabled.set(shown.length === 0);
     this._refs.empty.hidden = shown.length > 0 || names === undefined;
     this._refs.frame.hidden = true;
     const first = shown.find((name) => name === this._wanted) ?? shown[0];
     if (first !== undefined) {
       this._refs.choose.value.set(first);
       this.showPage(first);
+    }
+  }
+
+  /** Removes the proposal shown, once the person says so: its page leaves the workspace and cannot come back. */
+  private async removeProposal(): Promise<void> {
+    const name = this._wanted;
+    if (name === '') {
+      return;
+    }
+    const confirmed = await confirmDialog({
+      confirmLabel: 'Remove',
+      heading: `Remove “${name}”?`,
+      text: 'The page is deleted from the workspace. This cannot be undone.',
+      tone: 'danger',
+    });
+    if (!confirmed) {
+      return;
+    }
+    this._refs.remove.loading.set(true);
+    const removed = await removeMockup(this._sessionId, name);
+    this._refs.remove.loading.set(false);
+    if (!removed) {
+      this.say(REMOVE_FAILED);
+      return;
+    }
+    this.events.emit('removed', name);
+    this._wanted = '';
+    await this.refresh();
+    if (this._names.length === 0) {
+      this._refs.dialog.close();
     }
   }
 

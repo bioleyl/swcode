@@ -540,9 +540,10 @@ export class SessionPage extends ScElement {
     );
   }
 
-  /** A proposal the panel lists opens in the Mockup dialog, over the session. */
+  /** A proposal the panel lists opens in the Mockup dialog, over the session; one removed leaves the panel's list. */
   private wireMockup(): void {
     this._refs.panel.events.register('showMockup', (name) => this._refs.mockup.open(this._sessionId, name));
+    this._refs.mockup.events.register('removed', () => void this.loadMockups());
   }
 
   /**

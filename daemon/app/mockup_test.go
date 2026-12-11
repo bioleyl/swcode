@@ -47,6 +47,21 @@ func TestThePreviewListsAndServesASessionsProposalsAndNothingElse(t *testing.T) 
 	if status, _, _ := raw(t, test, "GET", protocol.EndpointMockups+"/"+session.ID, "", nil); status != 401 {
 		t.Fatalf("status %d without a token", status)
 	}
+
+	if status, _, _ := raw(t, test, "DELETE", protocol.EndpointMockups+"/"+session.ID+"/dashboard?token="+Token, "", nil); status != 200 {
+		t.Fatalf("status %d removing", status)
+	}
+	if _, err := os.Stat(filepath.Join(test.Workspace, "mockups", "dashboard.html")); !os.IsNotExist(err) {
+		t.Fatalf("the page is still there: %v", err)
+	}
+	_, data, _ = raw(t, test, "GET", protocol.EndpointMockups+"/"+session.ID+"?token="+Token, "", nil)
+	_ = json.Unmarshal(data, &listed)
+	if len(listed.Names) != 0 {
+		t.Fatalf("listed %v after removing", listed.Names)
+	}
+	if status, _, _ := raw(t, test, "DELETE", protocol.EndpointMockups+"/"+session.ID+"/..%2Fsettings.env?token="+Token, "", nil); status != 404 {
+		t.Fatalf("status %d removing outside the folder", status)
+	}
 }
 
 func TestAChatPreviewsNothing(t *testing.T) {

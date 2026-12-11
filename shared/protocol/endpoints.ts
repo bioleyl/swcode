@@ -18,7 +18,7 @@ export const ENDPOINTS = {
   // GET the MCP servers the daemon reaches and where each stands; POST reads their file again.
   mcp: '/api/mcp',
   // GET /api/mockups/<session>: the UI proposals the agent drew, newest first; GET /api/mockups/<session>/<name>
-  // shows one, its scripts held back.
+  // shows one, its scripts held back; DELETE removes one from the workspace.
   mockups: '/api/mockups',
   // GET the llm-servers and the presets, with their keys; PUT them all, in use at once.
   models: '/api/models',

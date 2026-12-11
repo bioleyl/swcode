@@ -10,6 +10,15 @@ export const readMockups = async (sessionId: string): Promise<string[] | undefin
   return parsed.success ? parsed.data.names : undefined;
 };
 
+/** Removes one proposal's page from the session's workspace: whether the daemon did. */
+export const removeMockup = async (sessionId: string, name: string): Promise<boolean> => {
+  const response = await request(
+    'DELETE',
+    `${ENDPOINTS.mockups}/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`
+  );
+  return response?.ok ?? false;
+};
+
 /** The address a proposal's page is shown from: an iframe cannot send the token, so it goes in the query. */
 export const mockupUrl = (sessionId: string, name: string): string =>
   authorizedUrl(`${ENDPOINTS.mockups}/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`);

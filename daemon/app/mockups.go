@@ -28,46 +28,77 @@ const (
 // proposalName is a proposal's name, as the mockup tool makes it: the page it serves stays in its folder.
 var proposalName = regexp.MustCompile(`^[\w-]+$`)
 
-// mockupRoutes are a session's UI proposals: the pages the agent drew, newest first, and one of them shown to the
-// Preview panel.
+// mockupRoutes are a session's UI proposals: the pages the agent drew, newest first, one of them shown to the side
+// panel, and one the person takes away.
 func (a *App) mockupRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+protocol.EndpointMockups+"/{session}", func(response http.ResponseWriter, request *http.Request) {
-		session, found := a.sessionByID(request.PathValue("session"))
-		if !found {
-			fail(response, http.StatusNotFound, noSession)
-			return
-		}
-		names, err := a.mockupNames(request.Context(), session)
-		if err != nil {
-			fail(response, http.StatusInternalServerError, err.Error())
-			return
-		}
-		answer(response, protocol.MockupList{Names: names})
-	})
-	mux.HandleFunc("GET "+protocol.EndpointMockups+"/{session}/{name}", func(response http.ResponseWriter, request *http.Request) {
-		name := request.PathValue("name")
-		session, found := a.sessionByID(request.PathValue("session"))
-		if !found {
-			fail(response, http.StatusNotFound, noSession)
-			return
-		}
-		if !proposalName.MatchString(name) || session.Workspace == "" {
-			fail(response, http.StatusNotFound, noProposal)
-			return
-		}
-		page, err := a.mockupPage(request.Context(), session, name)
-		if err != nil {
-			fail(response, http.StatusNotFound, noProposal)
-			return
-		}
-		response.Header().Set("content-type", "text/html; charset=utf-8")
-		response.Header().Set("content-security-policy", proposalPolicy)
-		response.Header().Set("x-content-type-options", "nosniff")
-		response.Header().Set("referrer-policy", "no-referrer")
-		// The agent may write the same proposal again: the page must not be shown from the browser's cache.
-		response.Header().Set("cache-control", "no-store")
-		_, _ = response.Write(page)
-	})
+	mux.HandleFunc("GET "+protocol.EndpointMockups+"/{session}", a.listMockups)
+	mux.HandleFunc("GET "+protocol.EndpointMockups+"/{session}/{name}", a.serveMockup)
+	mux.HandleFunc("DELETE "+protocol.EndpointMockups+"/{session}/{name}", a.removeMockup)
+}
+
+// listMockups answers the proposals of a session's workspace, newest first.
+func (a *App) listMockups(response http.ResponseWriter, request *http.Request) {
+	session, found := a.sessionByID(request.PathValue("session"))
+	if !found {
+		fail(response, http.StatusNotFound, noSession)
+		return
+	}
+	names, err := a.mockupNames(request.Context(), session)
+	if err != nil {
+		fail(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	answer(response, protocol.MockupList{Names: names})
+}
+
+// serveMockup answers one proposal's page, held back from whatever it would run or reach.
+func (a *App) serveMockup(response http.ResponseWriter, request *http.Request) {
+	name := request.PathValue("name")
+	session, found := a.sessionByID(request.PathValue("session"))
+	if !found {
+		fail(response, http.StatusNotFound, noSession)
+		return
+	}
+	if !proposalName.MatchString(name) || session.Workspace == "" {
+		fail(response, http.StatusNotFound, noProposal)
+		return
+	}
+	page, err := a.mockupPage(request.Context(), session, name)
+	if err != nil {
+		fail(response, http.StatusNotFound, noProposal)
+		return
+	}
+	response.Header().Set("content-type", "text/html; charset=utf-8")
+	response.Header().Set("content-security-policy", proposalPolicy)
+	response.Header().Set("x-content-type-options", "nosniff")
+	response.Header().Set("referrer-policy", "no-referrer")
+	// The agent may write the same proposal again: the page must not be shown from the browser's cache.
+	response.Header().Set("cache-control", "no-store")
+	_, _ = response.Write(page)
+}
+
+// removeMockup deletes one proposal's page from the session's workspace.
+func (a *App) removeMockup(response http.ResponseWriter, request *http.Request) {
+	name := request.PathValue("name")
+	session, found := a.sessionByID(request.PathValue("session"))
+	if !found {
+		fail(response, http.StatusNotFound, noSession)
+		return
+	}
+	if !proposalName.MatchString(name) || session.Workspace == "" {
+		fail(response, http.StatusNotFound, noProposal)
+		return
+	}
+	host, file, err := a.mockupHostFile(request.Context(), session, name)
+	if err != nil {
+		fail(response, http.StatusNotFound, noProposal)
+		return
+	}
+	if err := host.RemoveFile(request.Context(), file); err != nil {
+		fail(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	answer(response, map[string]bool{"ok": true})
 }
 
 // sessionByID is the session the daemon holds by that id, when it holds one.
@@ -118,27 +149,9 @@ type mockupFile struct {
 // mockupPage is one proposal's page, read on the session's host: never a file outside the session's mockups folder,
 // through a link neither.
 func (a *App) mockupPage(ctx context.Context, session protocol.SessionSummary, name string) ([]byte, error) {
-	host := a.hosts.HostOf(session.Host)
-	paths := host.Paths()
-	folder := paths.Join(session.Workspace, tools.MockupsFolder)
-	file := paths.Join(folder, name+tools.MockupExtension)
-	workspace, err := host.RealPath(ctx, session.Workspace)
+	host, file, err := a.mockupHostFile(ctx, session, name)
 	if err != nil {
 		return nil, err
-	}
-	mockups, err := host.RealPath(ctx, folder)
-	if err != nil {
-		return nil, err
-	}
-	if !tools.IsInside(paths, workspace, mockups) {
-		return nil, errors.New(noProposal)
-	}
-	page, err := host.RealPath(ctx, file)
-	if err != nil {
-		return nil, err
-	}
-	if !tools.IsInside(paths, mockups, page) {
-		return nil, errors.New(noProposal)
 	}
 	info, err := host.FileInfo(ctx, file)
 	if err != nil {
@@ -148,4 +161,32 @@ func (a *App) mockupPage(ctx context.Context, session protocol.SessionSummary, n
 		return nil, errors.New(noProposal)
 	}
 	return host.ReadFile(ctx, file)
+}
+
+// mockupHostFile is where one proposal's page is on the session's host, checked to be inside the session's mockups
+// folder, through a link neither.
+func (a *App) mockupHostFile(ctx context.Context, session protocol.SessionSummary, name string) (hosts.Host, string, error) {
+	host := a.hosts.HostOf(session.Host)
+	paths := host.Paths()
+	folder := paths.Join(session.Workspace, tools.MockupsFolder)
+	file := paths.Join(folder, name+tools.MockupExtension)
+	workspace, err := host.RealPath(ctx, session.Workspace)
+	if err != nil {
+		return nil, "", err
+	}
+	mockups, err := host.RealPath(ctx, folder)
+	if err != nil {
+		return nil, "", err
+	}
+	if !tools.IsInside(paths, workspace, mockups) {
+		return nil, "", errors.New(noProposal)
+	}
+	page, err := host.RealPath(ctx, file)
+	if err != nil {
+		return nil, "", err
+	}
+	if !tools.IsInside(paths, mockups, page) {
+		return nil, "", errors.New(noProposal)
+	}
+	return host, file, nil
 }
