@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	// MockupsFolder is where a session's proposals live, in its workspace: the Preview panel lists them from there.
+	// MockupsFolder is where a session's proposals live, in its workspace: the side panel's Mockup lists them there.
 	MockupsFolder = "mockups"
 	// MockupExtension is what each proposal is: one HTML page.
 	MockupExtension = ".html"
@@ -54,14 +54,14 @@ var mockupTool = Define(Spec[mockupInput]{
 			if problem := saveFile(ctx, tc, path, []byte(input.HTML), info, label); problem != "" {
 				return Failure(problem, "")
 			}
-			output := fmt.Sprintf("Drew the proposal %s (%s) at %s: the session's Preview lists it.", input.Name, linesLabel(lineCount(input.HTML)), label)
+			output := fmt.Sprintf("Drew the proposal %s (%s) at %s: the side panel shows it under Mockup.", input.Name, linesLabel(lineCount(input.HTML)), label)
 			return Outcome{Display: diff, OK: true, Output: output + afterEdit(ctx, tc, path, []byte(input.HTML))}
 		}, diff)
 	},
-	Description: "Draws a UI/UX proposal as one HTML page, which the session's Preview panel lists and shows. Use it when the person asks how a screen or a flow should look, or for a few proposals, each under its own name. The page draws itself alone: keep its CSS in a style element, with data: pictures, and write no script, which the preview does not run.",
+	Description: "Draws a UI/UX proposal as one HTML page, which the session's side panel lists under Mockup and opens in a dialog. Use it when the person asks how a screen or a flow should look, or for a few proposals, each under its own name. The page draws itself alone: keep its CSS in a style element, with data: pictures, and write no script, which the dialog does not run.",
 	Input: Object(
 		Required("html", String().Describe("The whole HTML page of the proposal, its CSS inline.")),
-		Required("name", String().Trimmed().Min(1).Max(60).Matching(`^[a-z0-9][a-z0-9-]*$`).Describe("The proposal's name, in lowercase letters, digits and dashes: it names the page the Preview lists, e.g. dashboard.")),
+		Required("name", String().Trimmed().Min(1).Max(60).Matching(`^[a-z0-9][a-z0-9-]*$`).Describe("The proposal's name, in lowercase letters, digits and dashes: it names the page under Mockup, e.g. dashboard.")),
 	),
 	Name: protocol.ToolNameMockup,
 	Subject: func(input mockupInput, tc *Context) permissions.Subject {

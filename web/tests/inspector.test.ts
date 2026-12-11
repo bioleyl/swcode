@@ -8,16 +8,16 @@ import type { SessionStatus, SessionSummary } from '../../shared/protocol/sessio
 describe('partOptions', () => {
   it('always offers the activity, the other parts only when they have something, each named in a word', () => {
     expect(
-      partOptions({ activity: 0, health: undefined, pins: 0, preview: undefined, terminals: undefined }).map(
+      partOptions({ activity: 0, health: undefined, mockup: undefined, pins: 0, terminals: undefined }).map(
         (each) => each.value
       )
     ).toEqual(['activity']);
-    const all = partOptions({ activity: 2, health: 4, pins: 1, preview: 2, terminals: 0 });
+    const all = partOptions({ activity: 2, health: 4, mockup: 2, pins: 1, terminals: 0 });
     expect(all.map((each) => [each.value, each.label])).toEqual([
       ['activity', 'Activity'],
       ['terminals', 'Terminals'],
       ['pins', 'Pins'],
-      ['preview', 'Preview'],
+      ['mockup', 'Mockup'],
       ['health', 'Health'],
     ]);
   });

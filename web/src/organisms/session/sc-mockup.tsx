@@ -3,7 +3,7 @@ import { JlAlert, JlButton, JlDialog, JlEmpty, JlSelect } from '@syware/jlib';
 
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
 import { mockupUrl, readMockups } from '../../services/mockups';
-import styles from './sc-preview.css?inline';
+import styles from './sc-mockup.css?inline';
 
 const NO_PROPOSAL = 'No proposal yet';
 const NO_PROPOSAL_TEXT =
@@ -14,8 +14,8 @@ const READ_FAILED = 'The proposals could not be read. Try again.';
  * The UI/UX proposals the agent drew for a session, one HTML page in a dialog: the names come from the daemon, the
  * page from the session's mockups folder. The page is shown sandboxed: its scripts do not run, its styles do.
  */
-export class ScPreview extends ScElement {
-  static readonly selector = 'sc-preview';
+export class ScMockup extends ScElement {
+  static readonly selector = 'sc-mockup';
 
   private _sessionId = '';
   // The proposal to show, as the panel asked for it, or the last one shown: a refresh keeps it.
@@ -33,7 +33,7 @@ export class ScPreview extends ScElement {
 
   templateHtml(): Node {
     return (
-      <JlDialog heading="Preview" description="A UI/UX proposal the agent drew for this session." size="full">
+      <JlDialog heading="Mockup" description="A UI/UX proposal the agent drew for this session." size="full">
         <div class="body">
           <JlAlert tone="danger" hidden />
           <JlSelect<string> class="choose" label="Proposal" hidden />
@@ -106,4 +106,4 @@ export class ScPreview extends ScElement {
   }
 }
 
-ScPreview.register();
+ScMockup.register();

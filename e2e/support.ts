@@ -115,7 +115,7 @@ export const settle = async (page: Page) => {
  */
 export const openPanelPart = async (
   page: Page,
-  part: 'activity' | 'terminals' | 'pins' | 'preview' | 'health'
+  part: 'activity' | 'terminals' | 'pins' | 'mockup' | 'health'
 ): Promise<void> => {
   const panel = page.locator('session-page sc-side-panel');
   if (!(await panel.isVisible())) {

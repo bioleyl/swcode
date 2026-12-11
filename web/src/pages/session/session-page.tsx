@@ -7,6 +7,7 @@ import { agentsOf } from '../../lib/agents';
 import { SESSION_COMMANDS } from '../../lib/commands';
 import { contextText, speedLine } from '../../lib/format';
 import { gitLine } from '../../lib/git-state';
+import { mockupOf } from '../../lib/mockups';
 import { currentPlan } from '../../lib/plan';
 import { presetOf, presetStatusOf } from '../../lib/presets';
 import { PROJECT_COLOR_VALUES, projectColor, projectMark } from '../../lib/project/nav-projects';
@@ -19,9 +20,9 @@ import { ScTitle } from '../../molecules/sc-title';
 import { ScArcade } from '../../organisms/sc-arcade';
 import { ScComposer } from '../../organisms/sc-composer';
 import { ScConversation } from '../../organisms/sc-conversation';
+import { ScMockup } from '../../organisms/sc-mockup';
 import { ScPeek } from '../../organisms/sc-peek';
 import { ScPlan } from '../../organisms/sc-plan';
-import { ScPreview } from '../../organisms/sc-preview';
 import { ScReview } from '../../organisms/sc-review';
 import { ScSessionInfo } from '../../organisms/sc-session-info';
 import { ScSidePanel } from '../../organisms/sc-side-panel';
@@ -155,8 +156,8 @@ export class SessionPage extends ScElement {
   // The ask of git that waits for a burst of tools to settle, while one is planned.
   private _gitTimer: number | undefined;
   // The ask of the proposals that waits the same way, and the session the panel lists them for.
-  private _previewTimer: number | undefined;
-  private _previewOf = '';
+  private _mockupTimer: number | undefined;
+  private _mockupsOf = '';
   // The project whose structure this page asked for, so a late answer of another one is dropped.
   private _architectureOf: string | undefined;
   // What the side panel shows of the project's structure, drawn again only when it changes.
@@ -282,13 +283,13 @@ export class SessionPage extends ScElement {
     headerRing: ref<JlProgressRing>('.header-ring'),
     info: ref(ScSessionInfo),
     infoOpen: ref<JlButton>('.info'),
+    mockup: ref(ScMockup),
     panel: ref(ScSidePanel),
     panelDrawer: ref(JlDrawer),
     panelSlot: ref('.panel-slot'),
     panelToggle: ref<JlButton>('.panel-toggle'),
     peek: ref(ScPeek),
     plan: ref(ScPlan),
-    preview: ref(ScPreview),
     problem: ref(JlAlert),
     remove: ref<JlButton>('.delete'),
     review: ref(ScReview),
@@ -355,7 +356,7 @@ export class SessionPage extends ScElement {
         </div>
         <ScArcade />
         <ScReview />
-        <ScPreview />
+        <ScMockup />
         <ScSessionInfo />
         <JlDrawer class="panel-drawer" heading="Session" placement="right" size="sm" />
       </>
@@ -401,8 +402,8 @@ export class SessionPage extends ScElement {
     }
     window.clearTimeout(this._gitTimer);
     this._gitTimer = undefined;
-    window.clearTimeout(this._previewTimer);
-    this._previewTimer = undefined;
+    window.clearTimeout(this._mockupTimer);
+    this._mockupTimer = undefined;
   }
 
   /** What the daemon says, and what it says about itself: the page redraws what it shows. */
@@ -512,7 +513,7 @@ export class SessionPage extends ScElement {
     );
     this._refs.remove.events.register('press', () => void this.deleteSession());
     this.wireReview();
-    this.wirePreview();
+    this.wireMockup();
     this.wireInfo();
     this.wireArchitecture();
     this._refs.panelToggle.events.register('press', () => this.togglePanel());
@@ -539,9 +540,9 @@ export class SessionPage extends ScElement {
     );
   }
 
-  /** A proposal the panel lists opens in the Preview dialog, over the session. */
-  private wirePreview(): void {
-    this._refs.panel.events.register('showPreview', (name) => this._refs.preview.open(this._sessionId, name));
+  /** A proposal the panel lists opens in the Mockup dialog, over the session. */
+  private wireMockup(): void {
+    this._refs.panel.events.register('showMockup', (name) => this._refs.mockup.open(this._sessionId, name));
   }
 
   /**
@@ -629,41 +630,41 @@ export class SessionPage extends ScElement {
    * Lists the proposals the agent drew in the side panel: for the session it shows, and again for another one. A chat
    * has none.
    */
-  private renderPreview(session: SessionSummary | undefined): void {
+  private renderMockup(session: SessionSummary | undefined): void {
     const id = session?.kind === 'code' ? session.id : '';
-    if (id === this._previewOf) {
+    if (id === this._mockupsOf) {
       return;
     }
-    this._previewOf = id;
+    this._mockupsOf = id;
     if (id === '') {
       this._refs.panel.mockups.set([]);
       return;
     }
-    void this.loadPreview();
+    void this.loadMockups();
   }
 
   /** Asks the daemon for the proposals of the session shown, unless it has another one by the time it answers. */
-  private async loadPreview(): Promise<void> {
+  private async loadMockups(): Promise<void> {
     const session = this._sessionId;
     const names = await readMockups(session);
     if (session !== this._sessionId) {
       return;
     }
     this._refs.panel.mockups.set(names ?? []);
-    // A proposal puts the panel in view, as a subagent at work does: the panel is where the preview shows.
+    // A proposal puts the panel in view, as a subagent at work does: the panel is where the mockup shows.
     if ((names?.length ?? 0) > 0 && sidePanelChoice() === undefined) {
       this.renderPanel(true);
     }
   }
 
   /** Lists the proposals once the tools that just finished settle: one ask for a burst, never one per tool. */
-  private loadPreviewSoon(): void {
-    if (this._previewTimer !== undefined) {
+  private loadMockupsSoon(): void {
+    if (this._mockupTimer !== undefined) {
       return;
     }
-    this._previewTimer = window.setTimeout(() => {
-      this._previewTimer = undefined;
-      void this.loadPreview();
+    this._mockupTimer = window.setTimeout(() => {
+      this._mockupTimer = undefined;
+      void this.loadMockups();
     }, AFTER_TOOL_MS);
   }
 
@@ -910,7 +911,12 @@ export class SessionPage extends ScElement {
     }
     if (event.kind === 'toolFinished') {
       this.askGitSoon();
-      this.loadPreviewSoon();
+      this.loadMockupsSoon();
+      // A proposal the agent just drew opens by itself: waiting for the person to pick Mockup in the panel would hide it.
+      const drawn = event.display?.kind === 'diff' ? mockupOf(event.display.path) : undefined;
+      if (drawn !== undefined) {
+        this._refs.mockup.open(this._sessionId, drawn);
+      }
     }
     if (PLAN_EVENTS.has(event.kind)) {
       this._refs.plan.show(currentPlan(this._events));
@@ -1048,7 +1054,7 @@ export class SessionPage extends ScElement {
     const coding = session !== undefined && kind === 'code';
     this._refs.infoOpen.hidden = !coding;
     this._refs.reviewOpen.hidden = !coding;
-    this.renderPreview(session);
+    this.renderMockup(session);
     this.renderCrumb(session);
     if (!this._gitAsked) {
       this.askGit();

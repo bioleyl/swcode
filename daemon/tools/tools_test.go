@@ -131,11 +131,11 @@ func TestWriteCreatesAFileAndItsFoldersButNeverReplacesAFileItDidNotRead(t *test
 
 func TestMockupDrawsAProposalInItsFolderAndDrawsItAgain(t *testing.T) {
 	f := setUp(t)
-	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hi</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the session's Preview lists it.")
+	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hi</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the side panel shows it under Mockup.")
 	if f.read("mockups/dashboard.html") != "<h1>Hi</h1>" {
 		t.Fatal("not written")
 	}
-	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hello</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the session's Preview lists it.")
+	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hello</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the side panel shows it under Mockup.")
 	if f.read("mockups/dashboard.html") != "<h1>Hello</h1>" {
 		t.Fatal("not drawn again")
 	}

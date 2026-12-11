@@ -317,7 +317,7 @@ button.agent:hover {
   flex: none;
 }
 
-/* The proposals, a row each: its name opens it in the Preview dialog. */
+/* The proposals, a row each: its name opens it in the Mockup dialog. */
 .mockups {
   display: flex;
   flex-direction: column;

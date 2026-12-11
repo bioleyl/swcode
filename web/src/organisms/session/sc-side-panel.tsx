@@ -65,7 +65,7 @@ type SessionJob = SessionSummary['jobs'][number];
  * the part shown holds: the activity (the agents at work and the commands they left running), the project's terminals,
  * the pins, the UI proposals the agent drew, and the project's code health when its tool is on. The activity shows by
  * itself when subagents start. `stopJob` asks to stop a command; a terminal row opens it, and its own button closes it;
- * a subagent's row opens its task, model, state and calls; a proposal's row opens it in the Preview dialog.
+ * a subagent's row opens its task, model, state and calls; a proposal's row opens it in the Mockup dialog.
  */
 export class ScSidePanel extends ScElement {
   static readonly selector = 'sc-side-panel';
@@ -95,7 +95,7 @@ export class ScSidePanel extends ScElement {
     /** The person wants to see a pinned message: its event's id. */
     showPin: string;
     /** The person wants to see a proposal the agent drew: its name. */
-    showPreview: string;
+    showMockup: string;
     stopJob: string;
   }>();
 
@@ -212,7 +212,7 @@ export class ScSidePanel extends ScElement {
           <div class="pins" />
           <p class="none">Pin a message to come back to it.</p>
         </div>
-        <div class="part" data-part="preview" hidden>
+        <div class="part" data-part="mockup" hidden>
           <div class="mockups" />
         </div>
         <div class="part" data-part="health" hidden>
@@ -248,8 +248,8 @@ export class ScSidePanel extends ScElement {
     const held = {
       activity: this.agents.get().length + this.jobs.get().length,
       health: this.openProblems()?.length,
+      mockup: this.mockups.get().length === 0 ? undefined : this.mockups.get().length,
       pins: this.pins.get().length,
-      preview: this.mockups.get().length === 0 ? undefined : this.mockups.get().length,
       terminals: this.canTerminal.get() ? this.terminals.get().length : undefined,
     };
     const options = partOptions(held);
@@ -458,20 +458,20 @@ export class ScSidePanel extends ScElement {
     }
   }
 
-  /** A proposal: its name opens it in the Preview dialog, over the session. */
+  /** A proposal: its name opens it in the Mockup dialog, over the session. */
   private mockupNode(name: string): Node {
     const open = createElement(JlButton, {
       attrs: { class: 'open' },
       props: { block: true, icon: 'image', label: name, size: 'sm', variant: 'ghost' },
     });
-    open.events.register('press', () => this.events.emit('showPreview', name));
+    open.events.register('press', () => this.events.emit('showMockup', name));
     return open;
   }
 
   private renderMockups(names: readonly string[], before: readonly string[] | undefined): void {
     this._refs.mockups.replaceChildren(...names.map((name) => this.mockupNode(name)));
     if (names.length > (before ?? []).length) {
-      this.showPart('preview');
+      this.showPart('mockup');
     }
     if (this.isConnected) {
       this.renderParts();

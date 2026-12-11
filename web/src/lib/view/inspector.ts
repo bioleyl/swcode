@@ -4,13 +4,13 @@ import type { DaemonState } from '../../types/daemon.types';
 import type { PanelPart } from '../../types/inspector.types';
 
 /** The side panel's parts, in the order its select offers them. */
-export const PANEL_PARTS: readonly PanelPart[] = ['activity', 'terminals', 'pins', 'preview', 'health'];
+export const PANEL_PARTS: readonly PanelPart[] = ['activity', 'terminals', 'pins', 'mockup', 'health'];
 
 const PART_LABELS: Readonly<Record<PanelPart, string>> = {
   activity: 'Activity',
   health: 'Health',
+  mockup: 'Mockup',
   pins: 'Pins',
-  preview: 'Preview',
   terminals: 'Terminals',
 };
 
