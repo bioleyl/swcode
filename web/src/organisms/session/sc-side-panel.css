@@ -291,6 +291,13 @@ button.agent:hover {
   flex: none;
 }
 
+/* The proposals, a row each: its name opens it in the Preview dialog. */
+.mockups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* A pin: its message's first words open it, its × takes it off. */
 .pins {
   display: flex;

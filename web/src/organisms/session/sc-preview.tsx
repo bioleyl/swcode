@@ -18,6 +18,8 @@ export class ScPreview extends ScElement {
   static readonly selector = 'sc-preview';
 
   private _sessionId = '';
+  // The proposal to show, as the panel asked for it, or the last one shown: a refresh keeps it.
+  private _wanted = '';
 
   private readonly _refs = this.useRefs((ref) => ({
     choose: ref<JlSelect<string>>('.choose'),
@@ -54,9 +56,10 @@ export class ScPreview extends ScElement {
     this._refs.choose.events.register('change', (name) => this.showPage(name));
   }
 
-  /** Opens on the proposals as they are now: the daemon lists them, and the newest is shown. */
-  open(sessionId: string): void {
+  /** Opens on the proposals as they are now: the one the panel asked for, else the newest. */
+  open(sessionId: string, name = ''): void {
     this._sessionId = sessionId;
+    this._wanted = name;
     this.say('');
     this._refs.empty.hidden = true;
     this._refs.frame.hidden = true;
@@ -83,7 +86,7 @@ export class ScPreview extends ScElement {
     this._refs.choose.hidden = shown.length < 2;
     this._refs.empty.hidden = shown.length > 0 || names === undefined;
     this._refs.frame.hidden = true;
-    const first = shown[0];
+    const first = shown.find((name) => name === this._wanted) ?? shown[0];
     if (first !== undefined) {
       this._refs.choose.value.set(first);
       this.showPage(first);
@@ -91,6 +94,7 @@ export class ScPreview extends ScElement {
   }
 
   private showPage(name: string): void {
+    this._wanted = name;
     this._refs.empty.hidden = true;
     this._refs.frame.hidden = false;
     this._refs.frame.src = mockupUrl(this._sessionId, name);

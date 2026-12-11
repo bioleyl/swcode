@@ -62,10 +62,10 @@ type SessionJob = SessionSummary['jobs'][number];
  * Beside a session on a wide screen, an inspector: on top, always, a summary of what one glances at — how full the
  * context is (a ring that turns orange, then red), the model and its llm-server, the branch, the speed of the last
  * reply; under it one part at a time, picked in a segmented control whose segments say how much each holds: the
- * activity (the agents at work and the commands they left running), the project's terminals, the pins, and the
- * project's code health when its tool is on. The activity shows by itself when subagents start. `stopJob` asks to stop
- * a command; a terminal row opens it, and its own button closes it; a subagent's row opens its task, model, state and
- * calls.
+ * activity (the agents at work and the commands they left running), the project's terminals, the pins, the UI proposals
+ * the agent drew, and the project's code health when its tool is on. The activity shows by itself when subagents
+ * start. `stopJob` asks to stop a command; a terminal row opens it, and its own button closes it; a subagent's row
+ * opens its task, model, state and calls; a proposal's row opens it in the Preview dialog.
  */
 export class ScSidePanel extends ScElement {
   static readonly selector = 'sc-side-panel';
@@ -94,6 +94,8 @@ export class ScSidePanel extends ScElement {
     renameTerminal: { terminalId: string; title: string };
     /** The person wants to see a pinned message: its event's id. */
     showPin: string;
+    /** The person wants to see a proposal the agent drew: its name. */
+    showPreview: string;
     stopJob: string;
   }>();
 
@@ -139,6 +141,10 @@ export class ScSidePanel extends ScElement {
   readonly canTerminal = this.useChange(false, () => this.renderTerminals(), { immediate: true });
   /** The messages the person pinned, in the order they pinned them. */
   readonly pins = this.useChange<SessionPin[]>([], (pins) => this.renderPins(pins), { immediate: true });
+  /** The UI proposals the agent drew, newest first: the part shows only while there are some. */
+  readonly mockups = this.useChange<string[]>([], (names, before) => this.renderMockups(names, before), {
+    immediate: true,
+  });
   /** What the project keeps of its structure: nothing when it has none to show, and so no section. */
   readonly architecture = this.useChange<ArchitectureView | undefined>(undefined, () => this.renderArchitecture());
 
@@ -149,6 +155,7 @@ export class ScSidePanel extends ScElement {
     git: ref('.git'),
     jobs: ref('.jobs'),
     jobsBlock: ref('.background'),
+    mockups: ref('.mockups'),
     model: ref('.model-line'),
     newTerminal: ref<JlButton>('.new-terminal'),
     of: ref('.of'),
@@ -201,6 +208,9 @@ export class ScSidePanel extends ScElement {
           <div class="pins" />
           <p class="none">Pin a message to come back to it.</p>
         </div>
+        <div class="part" data-part="preview" hidden>
+          <div class="mockups" />
+        </div>
         <div class="part" data-part="health" hidden>
           <p class="when" />
           <div class="problems" />
@@ -235,6 +245,7 @@ export class ScSidePanel extends ScElement {
       activity: this.agents.get().length + this.jobs.get().length,
       health: this.openProblems()?.length,
       pins: this.pins.get().length,
+      preview: this.mockups.get().length === 0 ? undefined : this.mockups.get().length,
       terminals: this.canTerminal.get() ? this.terminals.get().length : undefined,
     });
     const shown = options.some((option) => option.value === this._part) ? this._part : 'activity';
@@ -433,6 +444,26 @@ export class ScSidePanel extends ScElement {
   private renderPins(pins: readonly SessionPin[]): void {
     this._refs.pins.replaceChildren(...pins.map((pin) => this.pinNode(pin)));
     this.getElement<HTMLElement>('.pins + .none').hidden = pins.length > 0;
+    if (this.isConnected) {
+      this.renderParts();
+    }
+  }
+
+  /** A proposal: its name opens it in the Preview dialog, over the session. */
+  private mockupNode(name: string): Node {
+    const open = createElement(JlButton, {
+      attrs: { class: 'open' },
+      props: { block: true, icon: 'image', label: name, size: 'sm', variant: 'ghost' },
+    });
+    open.events.register('press', () => this.events.emit('showPreview', name));
+    return open;
+  }
+
+  private renderMockups(names: readonly string[], before: readonly string[] | undefined): void {
+    this._refs.mockups.replaceChildren(...names.map((name) => this.mockupNode(name)));
+    if (names.length > (before ?? []).length) {
+      this.showPart('preview');
+    }
     if (this.isConnected) {
       this.renderParts();
     }

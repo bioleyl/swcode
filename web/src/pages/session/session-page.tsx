@@ -29,6 +29,7 @@ import { ScTerminal } from '../../organisms/sc-terminal';
 import { ScWorkflowRun } from '../../organisms/sc-workflow-run';
 import { daemon, daemonBus } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
+import { readMockups } from '../../services/mockups';
 import { hrefOf, navigate, newPathOf, projectPath } from '../../services/navigation';
 import { presetChoices, presetsBus } from '../../services/presets';
 import {
@@ -76,7 +77,6 @@ const NO_PROJECT = 'This session works in no project: a todo needs one.';
 // A share of the context, as the header words it.
 const PERCENT = 100;
 const REVIEW_HINT = 'What the workspace has uncommitted, to review and commit';
-const PREVIEW_HINT = 'The UI/UX proposals the agent drew for this session';
 const INFO_HINT = 'Where this session works: its git, its project and its computer';
 const COMMITTED = 'The changes are committed';
 const VISIBILITY_CHANGE = 'visibilitychange';
@@ -88,9 +88,9 @@ const NEW_TERMINAL_ROWS = 24;
 // How many events a session page opens with, and how many each scroll to the top brings: the same for both, so a
 // page is enough to read through before the next is asked, and few enough for a long session to show at once.
 const HISTORY_EVENTS = 120;
-// How long the page waits, once a tool of a turn finished, before it asks git again: a command can commit or change
-// files mid-turn, and a burst of tools then makes one ask, not one each.
-const GIT_AFTER_TOOL_MS = 2000;
+// How long the page waits, once a tool of a turn finished, before it asks the daemon again (git, the proposals): a
+// command can commit or change files mid-turn, and a burst of tools then makes one ask, not one each.
+const AFTER_TOOL_MS = 2000;
 // The events that can change the plan above the composer: a new turn hides the last one, a plan call shows its own.
 const PLAN_EVENTS: ReadonlySet<SessionEventKind> = new Set(['turnStarted', 'toolFinished']);
 const SUBAGENT_EVENTS: ReadonlySet<SessionEventKind> = new Set([
@@ -154,6 +154,9 @@ export class SessionPage extends ScElement {
   private _git: GitState | undefined;
   // The ask of git that waits for a burst of tools to settle, while one is planned.
   private _gitTimer: number | undefined;
+  // The ask of the proposals that waits the same way, and the session the panel lists them for.
+  private _previewTimer: number | undefined;
+  private _previewOf = '';
   // The project whose structure this page asked for, so a late answer of another one is dropped.
   private _architectureOf: string | undefined;
   // What the side panel shows of the project's structure, drawn again only when it changes.
@@ -286,7 +289,6 @@ export class SessionPage extends ScElement {
     peek: ref(ScPeek),
     plan: ref(ScPlan),
     preview: ref(ScPreview),
-    previewOpen: ref<JlButton>('.preview'),
     problem: ref(JlAlert),
     remove: ref<JlButton>('.delete'),
     review: ref(ScReview),
@@ -330,15 +332,6 @@ export class SessionPage extends ScElement {
                 variant="ghost"
                 size="sm"
                 hint={REVIEW_HINT}
-                hidden
-              />
-              <JlButton
-                class="preview"
-                icon="image"
-                label="Preview"
-                variant="ghost"
-                size="sm"
-                hint={PREVIEW_HINT}
                 hidden
               />
               <button class="context-chip" type="button" hidden>
@@ -408,6 +401,8 @@ export class SessionPage extends ScElement {
     }
     window.clearTimeout(this._gitTimer);
     this._gitTimer = undefined;
+    window.clearTimeout(this._previewTimer);
+    this._previewTimer = undefined;
   }
 
   /** What the daemon says, and what it says about itself: the page redraws what it shows. */
@@ -544,9 +539,9 @@ export class SessionPage extends ScElement {
     );
   }
 
-  /** The proposals the agent drew: its button opens them, the newest shown. */
+  /** A proposal the panel lists opens in the Preview dialog, over the session. */
   private wirePreview(): void {
-    this._refs.previewOpen.events.register('press', () => this._refs.preview.open(this._sessionId));
+    this._refs.panel.events.register('showPreview', (name) => this._refs.preview.open(this._sessionId, name));
   }
 
   /**
@@ -627,7 +622,49 @@ export class SessionPage extends ScElement {
     this._gitTimer = window.setTimeout(() => {
       this._gitTimer = undefined;
       this.askGit();
-    }, GIT_AFTER_TOOL_MS);
+    }, AFTER_TOOL_MS);
+  }
+
+  /**
+   * Lists the proposals the agent drew in the side panel: for the session it shows, and again for another one. A chat
+   * has none.
+   */
+  private renderPreview(session: SessionSummary | undefined): void {
+    const id = session?.kind === 'code' ? session.id : '';
+    if (id === this._previewOf) {
+      return;
+    }
+    this._previewOf = id;
+    if (id === '') {
+      this._refs.panel.mockups.set([]);
+      return;
+    }
+    void this.loadPreview();
+  }
+
+  /** Asks the daemon for the proposals of the session shown, unless it has another one by the time it answers. */
+  private async loadPreview(): Promise<void> {
+    const session = this._sessionId;
+    const names = await readMockups(session);
+    if (session !== this._sessionId) {
+      return;
+    }
+    this._refs.panel.mockups.set(names ?? []);
+    // A proposal puts the panel in view, as a subagent at work does: the panel is where the preview shows.
+    if ((names?.length ?? 0) > 0 && sidePanelChoice() === undefined) {
+      this.renderPanel(true);
+    }
+  }
+
+  /** Lists the proposals once the tools that just finished settle: one ask for a burst, never one per tool. */
+  private loadPreviewSoon(): void {
+    if (this._previewTimer !== undefined) {
+      return;
+    }
+    this._previewTimer = window.setTimeout(() => {
+      this._previewTimer = undefined;
+      void this.loadPreview();
+    }, AFTER_TOOL_MS);
   }
 
   /** Where the workspace stands in git, kept for the info button; nothing where git could not say. */
@@ -873,6 +910,7 @@ export class SessionPage extends ScElement {
     }
     if (event.kind === 'toolFinished') {
       this.askGitSoon();
+      this.loadPreviewSoon();
     }
     if (PLAN_EVENTS.has(event.kind)) {
       this._refs.plan.show(currentPlan(this._events));
@@ -1010,7 +1048,7 @@ export class SessionPage extends ScElement {
     const coding = session !== undefined && kind === 'code';
     this._refs.infoOpen.hidden = !coding;
     this._refs.reviewOpen.hidden = !coding;
-    this._refs.previewOpen.hidden = !coding;
+    this.renderPreview(session);
     this.renderCrumb(session);
     if (!this._gitAsked) {
       this.askGit();

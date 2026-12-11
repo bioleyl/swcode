@@ -7,15 +7,12 @@ import type { SessionStatus, SessionSummary } from '../../shared/protocol/sessio
 
 describe('partOptions', () => {
   it('always offers the activity, the other parts only when they have something, and counts what each holds', () => {
-    expect(partOptions({ activity: 0, health: undefined, pins: 0, terminals: undefined })).toEqual([
-      { label: 'Activity', value: 'activity' },
-    ]);
-    expect(partOptions({ activity: 2, health: 4, pins: 1, terminals: 0 }).map((each) => each.label)).toEqual([
-      'Activity 2',
-      'Terminals',
-      'Pins 1',
-      'Health 4',
-    ]);
+    expect(
+      partOptions({ activity: 0, health: undefined, pins: 0, preview: undefined, terminals: undefined })
+    ).toEqual([{ label: 'Activity', value: 'activity' }]);
+    expect(
+      partOptions({ activity: 2, health: 4, pins: 1, preview: 2, terminals: 0 }).map((each) => each.label)
+    ).toEqual(['Activity 2', 'Terminals', 'Pins 1', 'Preview 2', 'Health 4']);
   });
 });
 
