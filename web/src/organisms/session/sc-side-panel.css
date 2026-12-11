@@ -48,16 +48,16 @@
   font-size: 12px;
 }
 
-/* The picker of the part below: the select takes the room, the count of the part shown is a badge beside it. */
-.picker {
+/* A section's name, and the badge of what it holds, at the two ends of the row. */
+.title {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--jl-space-2);
-}
-
-.picker .parts {
-  flex: 1;
-  min-width: 0;
+  margin: 0;
+  color: var(--jl-text-2);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .count {
@@ -74,7 +74,7 @@
   text-align: center;
 }
 
-/* One part at a time, under the picker. */
+/* The sections, one card each, stacked under the summary. */
 .part {
   display: flex;
   flex-direction: column;
@@ -90,7 +90,8 @@
   border-top: 1px solid var(--jl-line);
 }
 
-.none {
+.none,
+.more {
   margin: 0;
   color: var(--jl-muted);
   font-size: 12px;

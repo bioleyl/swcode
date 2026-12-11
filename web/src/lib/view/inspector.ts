@@ -1,32 +1,14 @@
-import type { ProgressTone, SelectOption } from '@syware/jlib';
+import type { ProgressTone } from '@syware/jlib';
 import type { PresetStatus } from '../../../../shared/protocol/models.schema';
 import type { DaemonState } from '../../types/daemon.types';
 import type { PanelPart } from '../../types/inspector.types';
 
-/** The side panel's parts, in the order its select offers them. */
+/** The side panel's parts, in the order it stacks them. */
 export const PANEL_PARTS: readonly PanelPart[] = ['activity', 'terminals', 'pins', 'mockup', 'health'];
-
-const PART_LABELS: Readonly<Record<PanelPart, string>> = {
-  activity: 'Activity',
-  health: 'Health',
-  mockup: 'Mockup',
-  pins: 'Pins',
-  terminals: 'Terminals',
-};
 
 // How full the context may get before its ring warns, then alarms: a compaction comes near.
 const WARN_SHARE = 0.75;
 const DANGER_SHARE = 0.9;
-
-/**
- * The choices of the parts the panel has, named in a word: the count is the badge beside the select, not part of the
- * name. A part with nothing to offer (`undefined`: the terminals of a chat, the code health of a project without it,
- * pins nobody made) is left out, the activity never.
- */
-export const partOptions = (held: Readonly<Record<PanelPart, number | undefined>>): SelectOption<PanelPart>[] =>
-  PANEL_PARTS.filter(
-    (part) => part === 'activity' || (held[part] !== undefined && (part !== 'pins' || held[part] > 0))
-  ).map((part) => ({ label: PART_LABELS[part], value: part }));
 
 /** The ring's tone: the accent, then a warning past three quarters of the context, then danger past nine tenths. */
 export function contextTone(used: number, capacity: number | undefined): ProgressTone {

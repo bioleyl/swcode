@@ -109,9 +109,9 @@ export const settle = async (page: Page) => {
 };
 
 /**
- * Shows one part of the side panel: opens the panel when it is closed (it is while nothing is live), then picks the
- * part with the panel's select. A part already shown is left alone, so a test may call it before every press on what
- * is inside.
+ * Shows one part of the side panel: opens the panel when it is closed (it is while nothing is live), then scrolls the
+ * part into view. The sections are stacked, so a part is there without being picked; a test may call this before every
+ * press on what is inside.
  */
 export const openPanelPart = async (
   page: Page,
@@ -122,7 +122,7 @@ export const openPanelPart = async (
     await page.locator('session-page .panel-toggle').click();
     await settle(page);
   }
-  await panel.locator('jl-select.parts select').selectOption(part);
+  await panel.locator(`.part[data-part="${part}"]`).scrollIntoViewIfNeeded();
   await settle(page);
 };
 

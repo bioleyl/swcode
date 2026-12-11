@@ -1,12 +1,12 @@
 import { createElement, css } from '@jadis/core';
-import { JlButton, JlDialog, JlField, JlProgressRing, JlSelect, JlTextarea } from '@syware/jlib';
+import { JlButton, JlDialog, JlField, JlProgressRing, JlTextarea } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
 import { agentLine } from '../../lib/agents';
 import { tokens } from '../../lib/format';
 import { openProblems } from '../../lib/project/code-health';
-import { contextTone, modelLine, PANEL_PARTS, partOptions } from '../../lib/view/inspector';
+import { contextTone, modelLine, PANEL_PARTS } from '../../lib/view/inspector';
 import { problemText } from '../../lib/view/problem-text';
 import { ScAgentDetails } from '../chat/sc-agent-details';
 import styles from './sc-side-panel.css?inline';
@@ -27,6 +27,8 @@ const ACTIVITY: Readonly<Record<SessionStatus, string>> = {
 
 // The list stays short: the working subagents, then the latest that finished.
 const MAX_AGENTS_SHOWN = 4;
+// The health section shows the first problems that wait for a decision: the project's page has them all.
+const MAX_PROBLEMS_SHOWN = 5;
 
 const ENTER = 'Enter';
 const ESCAPE = 'Escape';
@@ -72,8 +74,6 @@ export class ScSidePanel extends ScElement {
 
   // The subagent whose details are open, until another is picked.
   private _shownAgent = '';
-  // The part shown under the summary, as the person last picked it.
-  private _part: PanelPart = 'activity';
   // The problem the person is accepting, while the reason dialog is open.
   private _accepting: ArchitectureProblem | undefined;
   // The reason dialog, made at the first acceptance: a session that never accepts keeps no hidden field.
@@ -108,15 +108,11 @@ export class ScSidePanel extends ScElement {
     { immediate: true }
   );
   readonly daemon = this.useChange<DaemonState>({ kind: 'unknown' }, () => this.render(), { immediate: true });
-  readonly agents = this.useChange<AgentView[]>([], (agents, before) => {
+  readonly agents = this.useChange<AgentView[]>([], (agents) => {
     this._refs.subagents.replaceChildren(
       ...agents.slice(0, MAX_AGENTS_SHOWN).map((agent) => agentNode(agent, (picked) => this.openAgent(picked)))
     );
     this._refs.details.agent.set(agents.find((agent) => agent.id === this._shownAgent));
-    // Agents starting work bring the activity forward, whatever part was shown.
-    if (working(agents) > working(before ?? [])) {
-      this.showPart('activity');
-    }
     this.renderParts();
   });
   /** What git says of the session's folder, in a few words: its branch, ahead or behind, what changed. */
@@ -144,7 +140,7 @@ export class ScSidePanel extends ScElement {
   /** The messages the person pinned, in the order they pinned them. */
   readonly pins = this.useChange<SessionPin[]>([], (pins) => this.renderPins(pins), { immediate: true });
   /** The UI proposals the agent drew, newest first: the part shows only while there are some. */
-  readonly mockups = this.useChange<string[]>([], (names, before) => this.renderMockups(names, before), {
+  readonly mockups = this.useChange<string[]>([], (names) => this.renderMockups(names), {
     immediate: true,
   });
   /** What the project keeps of its structure: nothing when it has none to show, and so no section. */
@@ -153,7 +149,6 @@ export class ScSidePanel extends ScElement {
   private readonly _refs = this.useRefs((ref) => ({
     activity: ref('.main .activity'),
     architectureWhen: ref('.when'),
-    count: ref('.count'),
     details: ref(ScAgentDetails),
     git: ref('.git'),
     jobs: ref('.jobs'),
@@ -162,9 +157,9 @@ export class ScSidePanel extends ScElement {
     model: ref('.model-line'),
     newTerminal: ref<JlButton>('.new-terminal'),
     of: ref('.of'),
-    parts: ref<JlSelect<PanelPart>>('.parts'),
     pins: ref('.pins'),
     problems: ref('.problems'),
+    problemsMore: ref('.more'),
     ring: ref(JlProgressRing),
     speed: ref('.speed'),
     subagents: ref('.subagents'),
@@ -186,11 +181,10 @@ export class ScSidePanel extends ScElement {
             <p class="speed" hidden />
           </div>
         </section>
-        <div class="picker">
-          <JlSelect<PanelPart> class="parts" size="sm" label="Show in the panel" />
-          <span class="count" hidden />
-        </div>
         <div class="part" data-part="activity">
+          <p class="title">
+            Activity <span class="count" />
+          </p>
           <div class="agent main">
             <span class="dot" aria-hidden="true" />
             <div class="stated">
@@ -207,19 +201,32 @@ export class ScSidePanel extends ScElement {
           </div>
         </div>
         <div class="part" data-part="terminals" hidden>
+          <p class="title">
+            Terminals <span class="count" />
+          </p>
           <div class="terminals" />
           <JlButton class="new-terminal" icon="plus" label="New terminal" variant="ghost" size="sm" />
         </div>
         <div class="part" data-part="pins" hidden>
+          <p class="title">
+            Pins <span class="count" />
+          </p>
           <div class="pins" />
           <p class="none">Pin a message to come back to it.</p>
         </div>
         <div class="part" data-part="mockup" hidden>
+          <p class="title">
+            Mockup <span class="count" />
+          </p>
           <div class="mockups" />
         </div>
         <div class="part" data-part="health" hidden>
+          <p class="title">
+            Health <span class="count" />
+          </p>
           <p class="when" />
           <div class="problems" />
+          <p class="more" hidden />
         </div>
         <ScAgentDetails />
       </>
@@ -232,38 +239,36 @@ export class ScSidePanel extends ScElement {
 
   onConnect(): void {
     this._refs.newTerminal.events.register('press', () => this.events.emit('newTerminal'));
-    this._refs.parts.events.register('change', (part) => this.showPart(part));
-    this.renderParts();
-  }
-
-  /** Shows one part under the summary, and keeps it as the person's pick. */
-  private showPart(part: PanelPart): void {
-    this._part = part;
     this.renderParts();
   }
 
   /**
-   * The picker's choices, each with how much its part holds, those that hold nothing to offer left out (the terminals
-   * of a chat, the code health of a project without it); the part shown falls back to the activity when its choice goes.
+   * The sections under the summary, one card each: the activity always, the terminals of a session with a project,
+   * pins and mockups once there are some, the project's health when it has a report. Each says how much it holds in a
+   * badge; the panel stacks them, so nothing has to be picked to be seen.
    */
   private renderParts(): void {
-    const held = {
+    const problems = this.openProblems();
+    const held: Readonly<Record<PanelPart, number | undefined>> = {
       activity: this.agents.get().length + this.jobs.get().length,
-      health: this.openProblems()?.length,
-      mockup: this.mockups.get().length === 0 ? undefined : this.mockups.get().length,
+      health: problems?.length,
+      mockup: this.mockups.get().length,
       pins: this.pins.get().length,
       terminals: this.canTerminal.get() ? this.terminals.get().length : undefined,
     };
-    const options = partOptions(held);
-    const shown = options.some((option) => option.value === this._part) ? this._part : 'activity';
-    this._refs.parts.options.set(options);
-    this._refs.parts.value.set(shown);
-    // The count of the part shown, as a badge: the name of the part stays a word in the select.
-    const count = held[shown] ?? 0;
-    this._refs.count.textContent = count === 0 ? '' : String(count);
-    this._refs.count.hidden = count === 0;
+    const shown: Readonly<Record<PanelPart, boolean>> = {
+      activity: true,
+      health: problems !== undefined,
+      mockup: (held.mockup ?? 0) > 0,
+      pins: (held.pins ?? 0) > 0,
+      terminals: held.terminals !== undefined,
+    };
     for (const part of PANEL_PARTS) {
-      this.getElement<HTMLElement>(`.part[data-part="${part}"]`).hidden = part !== shown;
+      this.getElement<HTMLElement>(`.part[data-part="${part}"]`).hidden = !shown[part];
+      const count = held[part] ?? 0;
+      const badge = this.getElement<HTMLElement>(`.part[data-part="${part}"] .count`);
+      badge.textContent = count === 0 ? '' : String(count);
+      badge.hidden = count === 0;
     }
   }
 
@@ -470,11 +475,8 @@ export class ScSidePanel extends ScElement {
     return open;
   }
 
-  private renderMockups(names: readonly string[], before: readonly string[] | undefined): void {
+  private renderMockups(names: readonly string[]): void {
     this._refs.mockups.replaceChildren(...names.map((name) => this.mockupNode(name)));
-    if (names.length > (before ?? []).length) {
-      this.showPart('mockup');
-    }
     if (this.isConnected) {
       this.renderParts();
     }
@@ -548,11 +550,16 @@ export class ScSidePanel extends ScElement {
     this._refs.architectureWhen.textContent =
       view.derived === undefined ? NOT_READ : `Read on ${dayOf(view.derived)} · ${view.folders.length} folders`;
     const labels = new Map(view.rules.map((rule) => [rule.id, rule.label]));
+    const open = openProblems(view.problems);
     this._refs.problems.replaceChildren(
-      ...openProblems(view.problems).map((problem) =>
-        this.problemNode(problem, labels.get(problem.rule) ?? problem.rule)
-      )
+      ...open
+        .slice(0, MAX_PROBLEMS_SHOWN)
+        .map((problem) => this.problemNode(problem, labels.get(problem.rule) ?? problem.rule))
     );
+    const more = open.length - MAX_PROBLEMS_SHOWN;
+    this._refs.problemsMore.hidden = more <= 0;
+    this._refs.problemsMore.textContent =
+      more <= 0 ? '' : `${more} more ${more === 1 ? 'problem' : 'problems'} in the project’s Code health.`;
   }
 
   /** The summary: how full the context is, in the ring and in words, and the model with the llm-server it is on. */
@@ -570,9 +577,5 @@ export class ScSidePanel extends ScElement {
     this._refs.model.title = model;
   }
 }
-
-/** How many subagents work now. */
-const working = (agents: readonly AgentView[]): number =>
-  agents.filter((agent) => agent.state === 'working').length;
 
 ScSidePanel.register();

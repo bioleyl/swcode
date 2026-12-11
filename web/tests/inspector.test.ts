@@ -1,27 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextTone, partOptions } from '../src/lib/view/inspector';
+import { contextTone } from '../src/lib/view/inspector';
 import { sessionsLine } from '../src/lib/view/status-bar';
 
 import type { SessionStatus, SessionSummary } from '../../shared/protocol/session.schema';
-
-describe('partOptions', () => {
-  it('always offers the activity, the other parts only when they have something, each named in a word', () => {
-    expect(
-      partOptions({ activity: 0, health: undefined, mockup: undefined, pins: 0, terminals: undefined }).map(
-        (each) => each.value
-      )
-    ).toEqual(['activity']);
-    const all = partOptions({ activity: 2, health: 4, mockup: 2, pins: 1, terminals: 0 });
-    expect(all.map((each) => [each.value, each.label])).toEqual([
-      ['activity', 'Activity'],
-      ['terminals', 'Terminals'],
-      ['pins', 'Pins'],
-      ['mockup', 'Mockup'],
-      ['health', 'Health'],
-    ]);
-  });
-});
 
 describe('contextTone', () => {
   it('warns past three quarters of the context and alarms past nine tenths', () => {
