@@ -1,5 +1,14 @@
 import { createElement, css } from '@jadis/core';
-import { JlButton, JlDialog, JlField, JlProgressRing, JlTextarea } from '@syware/jlib';
+import {
+  JlAccordion,
+  JlAccordionItem,
+  JlBadge,
+  JlButton,
+  JlDialog,
+  JlField,
+  JlProgressRing,
+  JlTextarea,
+} from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
@@ -108,11 +117,15 @@ export class ScSidePanel extends ScElement {
     { immediate: true }
   );
   readonly daemon = this.useChange<DaemonState>({ kind: 'unknown' }, () => this.render(), { immediate: true });
-  readonly agents = this.useChange<AgentView[]>([], (agents) => {
+  readonly agents = this.useChange<AgentView[]>([], (agents, before) => {
     this._refs.subagents.replaceChildren(
       ...agents.slice(0, MAX_AGENTS_SHOWN).map((agent) => agentNode(agent, (picked) => this.openAgent(picked)))
     );
     this._refs.details.agent.set(agents.find((agent) => agent.id === this._shownAgent));
+    // Agents starting work bring the activity drawer forward, whatever drawer was open.
+    if (working(agents) > working(before ?? [])) {
+      this.itemOf('activity').open.set(true);
+    }
     this.renderParts();
   });
   /** What git says of the session's folder, in a few words: its branch, ahead or behind, what changed. */
@@ -140,7 +153,7 @@ export class ScSidePanel extends ScElement {
   /** The messages the person pinned, in the order they pinned them. */
   readonly pins = this.useChange<SessionPin[]>([], (pins) => this.renderPins(pins), { immediate: true });
   /** The UI proposals the agent drew, newest first: the part shows only while there are some. */
-  readonly mockups = this.useChange<string[]>([], (names) => this.renderMockups(names), {
+  readonly mockups = this.useChange<string[]>([], (names, before) => this.renderMockups(names, before), {
     immediate: true,
   });
   /** What the project keeps of its structure: nothing when it has none to show, and so no section. */
@@ -181,53 +194,55 @@ export class ScSidePanel extends ScElement {
             <p class="speed" hidden />
           </div>
         </section>
-        <div class="part" data-part="activity">
-          <p class="title">
-            Activity <span class="count" />
-          </p>
-          <div class="agent main">
-            <span class="dot" aria-hidden="true" />
-            <div class="stated">
-              <p class="heading">
-                <span class="name">main</span>
-              </p>
-              <p class="activity" />
+        <JlAccordion class="sections" variant="bordered">
+          <JlAccordionItem class="part" data-part="activity" heading="Activity" open>
+            <JlBadge class="count" slot="icon" hidden />
+            <div class="body">
+              <div class="agent main">
+                <span class="dot" aria-hidden="true" />
+                <div class="stated">
+                  <p class="heading">
+                    <span class="name">main</span>
+                  </p>
+                  <p class="activity" />
+                </div>
+              </div>
+              <div class="subagents" />
+              <div class="background" hidden>
+                <p class="label">Running in the background</p>
+                <div class="jobs" />
+              </div>
             </div>
-          </div>
-          <div class="subagents" />
-          <div class="background" hidden>
-            <p class="label">Running in the background</p>
-            <div class="jobs" />
-          </div>
-        </div>
-        <div class="part" data-part="terminals" hidden>
-          <p class="title">
-            Terminals <span class="count" />
-          </p>
-          <div class="terminals" />
-          <JlButton class="new-terminal" icon="plus" label="New terminal" variant="ghost" size="sm" />
-        </div>
-        <div class="part" data-part="pins" hidden>
-          <p class="title">
-            Pins <span class="count" />
-          </p>
-          <div class="pins" />
-          <p class="none">Pin a message to come back to it.</p>
-        </div>
-        <div class="part" data-part="mockup" hidden>
-          <p class="title">
-            Mockup <span class="count" />
-          </p>
-          <div class="mockups" />
-        </div>
-        <div class="part" data-part="health" hidden>
-          <p class="title">
-            Health <span class="count" />
-          </p>
-          <p class="when" />
-          <div class="problems" />
-          <p class="more" hidden />
-        </div>
+          </JlAccordionItem>
+          <JlAccordionItem class="part" data-part="terminals" heading="Terminals" hidden>
+            <JlBadge class="count" slot="icon" hidden />
+            <div class="body">
+              <div class="terminals" />
+              <JlButton class="new-terminal" icon="plus" label="New terminal" variant="ghost" size="sm" />
+            </div>
+          </JlAccordionItem>
+          <JlAccordionItem class="part" data-part="pins" heading="Pins" hidden>
+            <JlBadge class="count" slot="icon" hidden />
+            <div class="body">
+              <div class="pins" />
+              <p class="none">Pin a message to come back to it.</p>
+            </div>
+          </JlAccordionItem>
+          <JlAccordionItem class="part" data-part="mockup" heading="Mockup" hidden>
+            <JlBadge class="count" slot="icon" hidden />
+            <div class="body">
+              <div class="mockups" />
+            </div>
+          </JlAccordionItem>
+          <JlAccordionItem class="part" data-part="health" heading="Health" hidden>
+            <JlBadge class="count" slot="icon" hidden />
+            <div class="body">
+              <p class="when" />
+              <div class="problems" />
+              <p class="more" hidden />
+            </div>
+          </JlAccordionItem>
+        </JlAccordion>
         <ScAgentDetails />
       </>
     );
@@ -243,9 +258,9 @@ export class ScSidePanel extends ScElement {
   }
 
   /**
-   * The sections under the summary, one card each: the activity always, the terminals of a session with a project,
-   * pins and mockups once there are some, the project's health when it has a report. Each says how much it holds in a
-   * badge; the panel stacks them, so nothing has to be picked to be seen.
+   * The drawers under the summary: the activity always, the terminals of a session with a project, pins and mockups
+   * once there are some, the project's health when it has a report. Each says how much it holds in a badge, and only
+   * one is open at a time.
    */
   private renderParts(): void {
     const problems = this.openProblems();
@@ -264,12 +279,17 @@ export class ScSidePanel extends ScElement {
       terminals: held.terminals !== undefined,
     };
     for (const part of PANEL_PARTS) {
-      this.getElement<HTMLElement>(`.part[data-part="${part}"]`).hidden = !shown[part];
+      this.itemOf(part).hidden = !shown[part];
       const count = held[part] ?? 0;
-      const badge = this.getElement<HTMLElement>(`.part[data-part="${part}"] .count`);
-      badge.textContent = count === 0 ? '' : String(count);
+      const badge = this.getElement<JlBadge>(`.part[data-part="${part}"] .count`);
+      badge.label.set(count === 0 ? '' : String(count));
       badge.hidden = count === 0;
     }
+  }
+
+  /** One drawer of the panel, by its part. */
+  private itemOf(part: PanelPart): JlAccordionItem {
+    return this.getElement<JlAccordionItem>(`.part[data-part="${part}"]`);
   }
 
   /** Opens the reason dialog of one problem: accepting it needs a reason the project keeps. */
@@ -475,8 +495,12 @@ export class ScSidePanel extends ScElement {
     return open;
   }
 
-  private renderMockups(names: readonly string[]): void {
+  private renderMockups(names: readonly string[], before: readonly string[] | undefined): void {
     this._refs.mockups.replaceChildren(...names.map((name) => this.mockupNode(name)));
+    // A proposal newly drawn opens its drawer, as the dialog over the session opens.
+    if (names.length > (before ?? []).length) {
+      this.itemOf('mockup').open.set(true);
+    }
     if (this.isConnected) {
       this.renderParts();
     }
@@ -579,3 +603,7 @@ export class ScSidePanel extends ScElement {
 }
 
 ScSidePanel.register();
+
+/** How many subagents work now. */
+const working = (agents: readonly AgentView[]): number =>
+  agents.filter((agent) => agent.state === 'working').length;

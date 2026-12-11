@@ -5,23 +5,20 @@
   padding: var(--jl-space-4);
   border-left: 1px solid var(--jl-line);
   background: var(--jl-surface-2);
-  overflow-y: auto;
+  overflow: hidden;
   scrollbar-gutter: stable;
 }
 
-/* The summary, always shown: the context's ring beside what one glances at. Cards on the panel's soft ground. */
-.summary,
-.part {
-  border: 1px solid var(--jl-line);
-  border-radius: var(--jl-radius-md);
-  background: var(--jl-surface);
-}
-
+/* The summary, always shown: the context's ring beside what one glances at. */
 .summary {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--jl-space-3);
   padding: var(--jl-space-3);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-md);
+  background: var(--jl-surface);
 }
 
 .ring {
@@ -48,38 +45,20 @@
   font-size: 12px;
 }
 
-/* A section's name, and the badge of what it holds, at the two ends of the row. */
-.title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jl-space-2);
-  margin: 0;
-  color: var(--jl-text-2);
-  font-size: 12px;
-  font-weight: 600;
+/* The sections, one drawer each: the list takes the room left and scrolls its headings; an open one scrolls its body. */
+.sections {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
-.count {
-  flex: none;
-  min-width: 20px;
-  padding: 1px 7px;
-  border: 1px solid var(--jl-line);
-  border-radius: 999px;
-  background: var(--jl-surface-2);
-  color: var(--jl-text-2);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  text-align: center;
-}
-
-/* The sections, one card each, stacked under the summary. */
-.part {
+.body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: var(--jl-space-3);
+  max-height: 50vh;
+  padding: 4px 0 var(--jl-space-2);
+  overflow-y: auto;
 }
 
 .background {

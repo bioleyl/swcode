@@ -109,9 +109,8 @@ export const settle = async (page: Page) => {
 };
 
 /**
- * Shows one part of the side panel: opens the panel when it is closed (it is while nothing is live), then scrolls the
- * part into view. The sections are stacked, so a part is there without being picked; a test may call this before every
- * press on what is inside.
+ * Opens one drawer of the side panel: opens the panel when it is closed (it is while nothing is live), then opens the
+ * drawer if it is not, and scrolls it into view. One is open at a time.
  */
 export const openPanelPart = async (
   page: Page,
@@ -122,7 +121,12 @@ export const openPanelPart = async (
     await page.locator('session-page .panel-toggle').click();
     await settle(page);
   }
-  await panel.locator(`.part[data-part="${part}"]`).scrollIntoViewIfNeeded();
+  const item = panel.locator(`jl-accordion-item[data-part="${part}"]`);
+  if (!(await item.locator('.body').isVisible())) {
+    await item.locator('summary').click();
+    await settle(page);
+  }
+  await item.scrollIntoViewIfNeeded();
   await settle(page);
 };
 
