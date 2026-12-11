@@ -48,7 +48,12 @@
   font-size: 12px;
 }
 
-/* One part at a time, under the segments that pick it. */
+/* The picker of the part below: as wide as the panel, one line whatever the counts. */
+.parts {
+  width: 100%;
+}
+
+/* One part at a time, under the picker. */
 .part {
   display: flex;
   flex-direction: column;

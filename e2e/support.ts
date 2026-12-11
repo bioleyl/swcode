@@ -108,26 +108,21 @@ export const settle = async (page: Page) => {
   await expect.poll(() => page.locator(PAGES).count()).toBe(1);
 };
 
-/** The side panel's parts, as its segments name them before their count. */
-const PANEL_PART_LABELS = {
-  activity: 'Activity',
-  health: 'Health',
-  pins: 'Pins',
-  terminals: 'Terminals',
-} as const;
-
 /**
  * Shows one part of the side panel: opens the panel when it is closed (it is while nothing is live), then picks the
- * part's segment. A part already shown is left alone, so a test may call it before every press on what is inside.
+ * part with the panel's select. A part already shown is left alone, so a test may call it before every press on what
+ * is inside.
  */
-export const openPanelPart = async (page: Page, part: keyof typeof PANEL_PART_LABELS): Promise<void> => {
+export const openPanelPart = async (
+  page: Page,
+  part: 'activity' | 'terminals' | 'pins' | 'preview' | 'health'
+): Promise<void> => {
   const panel = page.locator('session-page sc-side-panel');
   if (!(await panel.isVisible())) {
     await page.locator('session-page .panel-toggle').click();
     await settle(page);
   }
-  const label = new RegExp(`^${PANEL_PART_LABELS[part]}( \\d+)?$`);
-  await panel.locator('jl-segmented.parts').getByRole('radio', { name: label }).click();
+  await panel.locator('jl-select.parts select').selectOption(part);
   await settle(page);
 };
 

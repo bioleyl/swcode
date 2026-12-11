@@ -1,5 +1,5 @@
 import { createElement, css } from '@jadis/core';
-import { JlButton, JlDialog, JlField, JlProgressRing, JlSegmented, JlTextarea } from '@syware/jlib';
+import { JlButton, JlDialog, JlField, JlProgressRing, JlSelect, JlTextarea } from '@syware/jlib';
 
 import { MAX_TERMINAL_TITLE } from '../../../../shared/protocol/messages.schema';
 import { BASE_STYLES, ScElement } from '../../base/sc-element';
@@ -61,11 +61,11 @@ type SessionJob = SessionSummary['jobs'][number];
 /**
  * Beside a session on a wide screen, an inspector: on top, always, a summary of what one glances at — how full the
  * context is (a ring that turns orange, then red), the model and its llm-server, the branch, the speed of the last
- * reply; under it one part at a time, picked in a segmented control whose segments say how much each holds: the
- * activity (the agents at work and the commands they left running), the project's terminals, the pins, the UI proposals
- * the agent drew, and the project's code health when its tool is on. The activity shows by itself when subagents
- * start. `stopJob` asks to stop a command; a terminal row opens it, and its own button closes it; a subagent's row
- * opens its task, model, state and calls; a proposal's row opens it in the Preview dialog.
+ * reply; under it one part at a time, picked in a select whose choices say how much each holds: the activity (the
+ * agents at work and the commands they left running), the project's terminals, the pins, the UI proposals the agent
+ * drew, and the project's code health when its tool is on. The activity shows by itself when subagents start. `stopJob`
+ * asks to stop a command; a terminal row opens it, and its own button closes it; a subagent's row opens its task,
+ * model, state and calls; a proposal's row opens it in the Preview dialog.
  */
 export class ScSidePanel extends ScElement {
   static readonly selector = 'sc-side-panel';
@@ -159,7 +159,7 @@ export class ScSidePanel extends ScElement {
     model: ref('.model-line'),
     newTerminal: ref<JlButton>('.new-terminal'),
     of: ref('.of'),
-    parts: ref<JlSegmented<PanelPart>>('.parts'),
+    parts: ref<JlSelect<PanelPart>>('.parts'),
     pins: ref('.pins'),
     problems: ref('.problems'),
     ring: ref(JlProgressRing),
@@ -183,7 +183,7 @@ export class ScSidePanel extends ScElement {
             <p class="speed" hidden />
           </div>
         </section>
-        <JlSegmented<PanelPart> class="parts" size="sm" block label="Show in the panel" />
+        <JlSelect<PanelPart> class="parts" size="sm" label="Show in the panel" />
         <div class="part" data-part="activity">
           <div class="agent main">
             <span class="dot" aria-hidden="true" />
@@ -237,8 +237,8 @@ export class ScSidePanel extends ScElement {
   }
 
   /**
-   * The segments, each with how much its part holds, those that hold nothing to offer left out (the terminals of a
-   * chat, the code health of a project without it); the part shown falls back to the activity when its segment goes.
+   * The picker's choices, each with how much its part holds, those that hold nothing to offer left out (the terminals
+   * of a chat, the code health of a project without it); the part shown falls back to the activity when its choice goes.
    */
   private renderParts(): void {
     const options = partOptions({

@@ -1,9 +1,9 @@
-import type { ProgressTone, SegmentedOption } from '@syware/jlib';
+import type { ProgressTone, SelectOption } from '@syware/jlib';
 import type { PresetStatus } from '../../../../shared/protocol/models.schema';
 import type { DaemonState } from '../../types/daemon.types';
 import type { PanelPart } from '../../types/inspector.types';
 
-/** The side panel's parts, in the order its segments show them. */
+/** The side panel's parts, in the order its select offers them. */
 export const PANEL_PARTS: readonly PanelPart[] = ['activity', 'terminals', 'pins', 'preview', 'health'];
 
 const PART_LABELS: Readonly<Record<PanelPart, string>> = {
@@ -19,10 +19,10 @@ const WARN_SHARE = 0.75;
 const DANGER_SHARE = 0.9;
 
 /**
- * The segments of the parts the panel has, each saying how much it holds; a part with nothing to offer (`undefined`:
+ * The choices of the parts the panel has, each saying how much it holds; a part with nothing to offer (`undefined`:
  * the terminals of a chat, the code health of a project without it, pins nobody made) is left out, the activity never.
  */
-export const partOptions = (held: Readonly<Record<PanelPart, number | undefined>>): SegmentedOption<PanelPart>[] =>
+export const partOptions = (held: Readonly<Record<PanelPart, number | undefined>>): SelectOption<PanelPart>[] =>
   PANEL_PARTS.filter(
     (part) => part === 'activity' || (held[part] !== undefined && (part !== 'pins' || held[part] > 0))
   ).map((part) => {
