@@ -215,3 +215,45 @@ func TestAHostWithoutBubblewrapOrOfAnotherSystemSandboxesNothingAndSaysWhy(t *te
 		t.Fatalf("looked at again: %+v after %d asks", state, bare.asked)
 	}
 }
+
+func TestASandboxedCommandSeesOnlyTheLoginsOfItsProjectsTokens(t *testing.T) {
+	for name, host := range sandboxed(t) {
+		t.Run(name, func(t *testing.T) {
+			root, folder := project(t)
+			scratch, logins := filepath.Join(root, "scratch"), filepath.Join(root, "home", ".git-credentials")
+			write(t, logins, "https://me:other@github.com\n"+
+				"http://bioleyl:s3cret@LOCALHOST:5173\r\n"+
+				"http://bioleyl:s3cr%2ft@localhost%3a5173\n"+
+				"http://x:y@github.com/@localhost:5173\n"+
+				"https://bioleyl:other@localhost:5173\n")
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			state := host.state
+			// This file alone: the person's own logins, on the machine the test runs on, stay out of it.
+			state.HiddenFiles = []string{logins}
+			sandbox := Sandbox{Host: state, Logins: []string{"http://localhost:5173"}, Scratch: scratch, Workspace: folder}
+			read := func() string {
+				return host.Run(context.Background(), sandbox.Wrap("cat "+ShellWord(logins)), CommandOptions{Cwd: folder, Timeout: 20 * time.Second}).Output
+			}
+
+			// The line as git reads it, a Windows line end dropped.
+			if seen := read(); seen != "http://bioleyl:s3cret@LOCALHOST:5173\nhttp://bioleyl:s3cr%2ft@localhost%3a5173\n" {
+				t.Fatalf("the logins it sees: %q", seen)
+			}
+			copied := filepath.Join(scratch, ".git-credentials")
+			if info, err := os.Stat(copied); err != nil || info.Mode().Perm()&0o077 != 0 {
+				t.Fatalf("the copy is the person's only: %v %v", info, err)
+			}
+
+			// The token taken out of the project: the file is hidden whole, and the copy holds nothing.
+			sandbox.Logins = nil
+			if seen := read(); strings.Contains(seen, "s3cret") {
+				t.Fatalf("without tokens it sees: %q", seen)
+			}
+			if data, err := os.ReadFile(copied); err != nil || len(data) != 0 {
+				t.Fatalf("the copy was kept: %q %v", data, err)
+			}
+		})
+	}
+}

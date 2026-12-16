@@ -4,15 +4,20 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"swcode/daemon/hosts"
 	"swcode/daemon/protocol"
 )
 
@@ -101,12 +106,17 @@ func program(kind string) ServerConfig {
 	return ServerConfig{Command: os.Args[0], Env: map[string]string{fakeKind: kind}}
 }
 
+// thisComputer is where a test's programs start: this computer, in a folder of the test's own.
+func thisComputer(t *testing.T) Place {
+	return Place{Folder: t.TempDir(), Programs: hosts.NewLocalHost(hosts.LocalOptions{})}
+}
+
 // useTools lists a server's tools and calls each, as a turn does.
-func useTools(t *testing.T, config ServerConfig) {
+func useTools(t *testing.T, config ServerConfig, where Place) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := Connect(ctx, config, http.DefaultClient, "test")
+	client, err := Connect(ctx, config, where, http.DefaultClient, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +135,36 @@ func useTools(t *testing.T, config ServerConfig) {
 }
 
 func TestAProgramIsReachedOverItsStreamsWhetherItShakesHandsOrNot(t *testing.T) {
-	useTools(t, program(handshakes))
-	useTools(t, program(newer))
-	if _, err := Connect(context.Background(), ServerConfig{Command: filepath.Join(t.TempDir(), "no-such-program")}, http.DefaultClient, "test"); err == nil {
+	useTools(t, program(handshakes), thisComputer(t))
+	useTools(t, program(newer), thisComputer(t))
+	if _, err := Connect(context.Background(), ServerConfig{Command: filepath.Join(t.TempDir(), "no-such-program")}, thisComputer(t), http.DefaultClient, "test"); err == nil {
 		t.Fatal("a program that is not there was reached")
 	}
-	if _, err := Connect(context.Background(), ServerConfig{}, http.DefaultClient, "test"); err == nil {
+	if _, err := Connect(context.Background(), ServerConfig{}, thisComputer(t), http.DefaultClient, "test"); err == nil {
 		t.Fatal("a server with neither a command nor a url was reached")
+	}
+}
+
+// A program runs in the project's folder with the server's environment, on this computer as on a WSL distribution
+// or an SSH endpoint, which start it through their bash: this computer's bash plays that host.
+func TestAProgramRunsInTheProjectsFolderOnItsHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the program that says where it runs is a bash script")
+	}
+	for name, programs := range map[string]Programs{
+		"this computer": hosts.NewLocalHost(hosts.LocalOptions{}),
+		"another host":  hosts.NewShellHost(hosts.LocalTransport("another host", "")),
+	} {
+		folder := t.TempDir()
+		where := Place{Folder: folder, Programs: programs}
+		useTools(t, program(handshakes), where)
+
+		// The program says where it runs and what it was given, then ends: why it ended is the problem.
+		said := ServerConfig{Command: "bash", Args: []string{"-c", `echo "in $(pwd) with $GREETING" >&2; exit 3`}, Env: map[string]string{"GREETING": "it's me"}}
+		_, err := Connect(context.Background(), said, where, http.DefaultClient, "test")
+		if err == nil || !strings.Contains(err.Error(), "in "+folder+" with it's me") {
+			t.Fatalf("%s: a program that ended at once: %v", name, err)
+		}
 	}
 }
 
@@ -178,52 +211,54 @@ func address(t *testing.T, kind string) *httptest.Server {
 }
 
 func TestAnAddressIsReachedOverHTTPWhetherItShakesHandsOrNot(t *testing.T) {
-	useTools(t, ServerConfig{URL: address(t, handshakes).URL})
-	useTools(t, ServerConfig{URL: address(t, newer).URL})
+	useTools(t, ServerConfig{URL: address(t, handshakes).URL}, Place{})
+	useTools(t, ServerConfig{URL: address(t, newer).URL}, Place{})
 }
 
-// managed is a manager on a servers file with that content, its servers being reached.
-func managed(t *testing.T, content string) (*Manager, string) {
+// managed is a manager whose programs start on this computer.
+func managed(t *testing.T) *Manager {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), File)
-	if content != "" {
-		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	manager := NewManager(file, http.DefaultClient, "test")
+	local := hosts.NewLocalHost(hosts.LocalOptions{})
+	manager := NewManager(http.DefaultClient, "test", func(protocol.HostRef) Programs { return local }, noLogins)
 	t.Cleanup(manager.Close)
-	manager.Reload()
-	return manager, file
+	return manager
 }
 
-// settled waits until no server is still being reached, and is where they stand.
-func settled(t *testing.T, manager *Manager) protocol.McpStatus {
+// noLogins is a host without ~/.git-credentials.
+func noLogins(context.Context, protocol.HostRef) ([]byte, error) {
+	return nil, errors.New("no such file")
+}
+
+// settled waits until no server of the project is still being reached, and is where they stand.
+func settled(t *testing.T, manager *Manager, projectID string) protocol.McpStatus {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		status := manager.Status()
-		pending := false
-		for _, each := range status.Servers {
-			pending = pending || each.State == protocol.McpServerStateStarting
-		}
-		if !pending {
-			return status
-		}
-		if time.Now().After(deadline) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	manager.Wait(ctx, projectID, 10*time.Second)
+	status := manager.Status(projectID)
+	for _, each := range status.Servers {
+		if each.State == protocol.McpServerStateStarting {
 			t.Fatalf("still starting: %+v", status)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
+	return status
 }
 
-func TestTheManagerReachesTheServersOfTheFileAndSaysWhereEachStands(t *testing.T) {
-	entry, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"tools":  program(handshakes),
-		"broken": ServerConfig{Command: filepath.Join(t.TempDir(), "no-such-program")},
-	}})
-	manager, file := managed(t, string(entry))
-	status := settled(t, manager)
+func named(name string, config ServerConfig) ServerConfig {
+	config.Name = name
+	return config
+}
+
+func TestTheManagerReachesAProjectsServersAndSaysWhereEachStands(t *testing.T) {
+	manager := managed(t)
+	project := Project{ID: "p1", Folder: t.TempDir(), Servers: []ServerConfig{
+		named("tools", program(handshakes)), named("broken", ServerConfig{Command: filepath.Join(t.TempDir(), "no-such-program")}),
+	}}
+	if status := manager.Status(project.ID); len(status.Servers) != 0 || len(manager.Tools(project.ID)) != 0 {
+		t.Fatalf("before anything needed them: %+v", status)
+	}
+	manager.Reach(project)
+	status := settled(t, manager, project.ID)
 	if len(status.Servers) != 2 || status.Servers[0].Name != "broken" || status.Servers[0].State != protocol.McpServerStateFailed || status.Servers[0].Problem == "" {
 		t.Fatalf("the broken one: %+v", status.Servers)
 	}
@@ -232,38 +267,106 @@ func TestTheManagerReachesTheServersOfTheFileAndSaysWhereEachStands(t *testing.T
 	}
 
 	// A turn takes the tools of the servers that are ready, in the same order each time.
-	tools := manager.Tools()
+	tools := manager.Tools(project.ID)
 	if len(tools) != 2 || tools[0].Server != "tools" || tools[0].Tool.Name != "echo" || tools[1].Tool.Name != "fail" {
 		t.Fatalf("tools %+v", tools)
 	}
-	if said, err := manager.Call(context.Background(), "tools", "echo", map[string]any{"text": "hi"}); err != nil || !strings.HasPrefix(said.Text, "echo: hi") {
+	if said, err := manager.Call(context.Background(), project.ID, "tools", "echo", map[string]any{"text": "hi"}); err != nil || !strings.HasPrefix(said.Text, "echo: hi") {
 		t.Fatalf("called: %+v, error %v", said, err)
 	}
-	if _, err := manager.Call(context.Background(), "broken", "echo", nil); err == nil || !strings.Contains(err.Error(), "is not ready") {
+	if _, err := manager.Call(context.Background(), project.ID, "broken", "echo", nil); err == nil || !strings.Contains(err.Error(), "is not ready") {
 		t.Fatalf("a call to the broken one: %v", err)
 	}
-	if _, err := manager.Call(context.Background(), "nope", "echo", nil); err == nil {
+	if _, err := manager.Call(context.Background(), project.ID, "nope", "echo", nil); err == nil {
 		t.Fatal("a call to a server that is not there went through")
 	}
+	// Another project has servers of its own: none of these.
+	if _, err := manager.Call(context.Background(), "p2", "tools", "echo", nil); err == nil || len(manager.Tools("p2")) != 0 {
+		t.Fatal("another project reached this one's server")
+	}
 
-	// The file read again without them lets them go; one that is no JSON says so and has none.
-	if err := os.WriteFile(file, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
-		t.Fatal(err)
+	// The project's list changed in the app: the server it no longer lists is let go, a new one reached.
+	manager.Follow([]Project{{ID: project.ID, Folder: project.Folder, Servers: []ServerConfig{named("newer", program(newer))}}})
+	if status := settled(t, manager, project.ID); len(status.Servers) != 1 || status.Servers[0].Name != "newer" || status.Servers[0].State != protocol.McpServerStateReady {
+		t.Fatalf("after the list changed: %+v", status)
 	}
-	manager.Reload()
-	if status := settled(t, manager); len(status.Servers) != 0 || len(manager.Tools()) != 0 {
-		t.Fatalf("after the file emptied: %+v", status)
-	}
-	_ = os.WriteFile(file, []byte(`{not json`), 0o600)
-	manager.Reload()
-	if status := settled(t, manager); status.Problem == "" || len(status.Servers) != 0 {
-		t.Fatalf("a file that is no JSON: %+v", status)
+	// A project not needed yet is not started by a change; one that is gone lets its servers go.
+	manager.Follow([]Project{{ID: "p2", Servers: []ServerConfig{named("tools", program(handshakes))}}})
+	if len(manager.Status(project.ID).Servers) != 0 || len(manager.Status("p2").Servers) != 0 {
+		t.Fatalf("after the project went: %+v, %+v", manager.Status(project.ID), manager.Status("p2"))
 	}
 }
 
-func TestADaemonWithoutAServersFileHasNoServers(t *testing.T) {
-	manager, _ := managed(t, "")
-	if status := settled(t, manager); status.Problem != "" || len(status.Servers) != 0 {
-		t.Fatalf("without a file: %+v", status)
+func TestAServerIsReachedAgainWhenAsked(t *testing.T) {
+	manager := managed(t)
+	flag := filepath.Join(t.TempDir(), "up")
+	// The server fails until the flag is there.
+	flaky := ServerConfig{Name: "flaky", Command: "bash", Args: []string{"-c", "test -e " + flag + " || { echo not yet >&2; exit 1; }; exec " + os.Args[0]}, Env: map[string]string{fakeKind: handshakes}}
+	project := Project{ID: "p1", Folder: t.TempDir(), Servers: []ServerConfig{flaky}}
+	manager.Reach(project)
+	if status := settled(t, manager, project.ID); status.Servers[0].State != protocol.McpServerStateFailed || !strings.Contains(status.Servers[0].Problem, "not yet") {
+		t.Fatalf("before it can start: %+v", status)
+	}
+	// Reached again at once, a server that failed is not tried before a while.
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.Reach(project)
+	if status := settled(t, manager, project.ID); status.Servers[0].State != protocol.McpServerStateFailed {
+		t.Fatalf("tried again at once: %+v", status)
+	}
+	manager.Restart(project)
+	if status := settled(t, manager, project.ID); status.Servers[0].State != protocol.McpServerStateReady {
+		t.Fatalf("once restarted: %+v", status)
+	}
+}
+
+// guarded is an address that answers only a request carrying a header.
+func guarded(t *testing.T, header, want string) *httptest.Server {
+	t.Helper()
+	inner, err := url.Parse(address(t, newer).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(inner)
+	served := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Header.Get(header) != want {
+			response.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		proxy.ServeHTTP(response, request)
+	}))
+	t.Cleanup(served.Close)
+	return served
+}
+
+func TestAServersHeaderNamesATokenWhosePasswordGitKeeps(t *testing.T) {
+	logins := func(context.Context, protocol.HostRef) ([]byte, error) {
+		return []byte("http://me:other@example.com\nhttp://bioleyl:s3cr%2Ft@localhost:5173\n"), nil
+	}
+	manager := NewManager(http.DefaultClient, "test", nil, logins)
+	t.Cleanup(manager.Close)
+	server := ServerConfig{Headers: map[string]string{"Authorization": "Bearer ${AILAB_TOKEN}"}, Name: "ailab", URL: guarded(t, "Authorization", "Bearer s3cr/t").URL}
+	other := ServerConfig{Headers: map[string]string{"X-Key": "${OTHER}"}, Name: "other", URL: server.URL}
+	project := Project{ID: "p1", Servers: []ServerConfig{server, other}, Tokens: []protocol.ProjectToken{{Address: "http://localhost:4000", Name: "AILAB_TOKEN"}}}
+
+	manager.Reach(project)
+	status := settled(t, manager, project.ID)
+	if ailab := status.Servers[0]; ailab.State != protocol.McpServerStateFailed || !strings.Contains(ailab.Problem, "keeps none") {
+		t.Fatalf("a token git keeps no login for: %+v", ailab)
+	}
+	if unnamed := status.Servers[1]; unnamed.State != protocol.McpServerStateFailed || !strings.Contains(unnamed.Problem, "X-Key names ${OTHER}") {
+		t.Fatalf("a header naming no token of the project: %+v", unnamed)
+	}
+
+	// The token's address put right: the server that names it is reached again at once, with its password.
+	project.Tokens = []protocol.ProjectToken{{Address: "http://localhost:5173", Name: "AILAB_TOKEN"}}
+	manager.Follow([]Project{project})
+	status = settled(t, manager, project.ID)
+	if ailab := status.Servers[0]; ailab.State != protocol.McpServerStateReady {
+		t.Fatalf("the token's password was not sent: %+v", ailab)
+	}
+	if server.Headers["Authorization"] != "Bearer ${AILAB_TOKEN}" {
+		t.Fatal("the project's own config was written over")
 	}
 }

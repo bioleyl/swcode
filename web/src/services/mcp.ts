@@ -1,18 +1,36 @@
-import { ENDPOINTS } from '../../../shared/protocol/endpoints';
-import { McpStatusSchema } from '../../../shared/protocol/settings.schema';
+import { ENDPOINTS, PROJECT_PARAM } from '../../../shared/protocol/endpoints';
+import { McpStatusSchema } from '../../../shared/protocol/project.schema';
 import { jsonOf, request } from './api';
+import { daemon } from './daemon';
 
-import type { McpStatus } from '../../../shared/protocol/settings.schema';
+import type { McpServerConfig, McpStatus } from '../../../shared/protocol/project.schema';
 
 const statusOf = async (response: Response | undefined): Promise<McpStatus | undefined> => {
   const parsed = McpStatusSchema.safeParse(await jsonOf(response));
   return parsed.success ? parsed.data : undefined;
 };
 
-/** The MCP servers the daemon reaches for its agents and where each stands; nothing when it does not answer. */
-export const readServers = async (): Promise<McpStatus | undefined> =>
-  statusOf(await request('GET', ENDPOINTS.mcp));
+const serversAddress = (projectId: string): string =>
+  `${ENDPOINTS.mcp}?${new URLSearchParams({ [PROJECT_PARAM]: projectId })}`;
 
-/** Has the daemon read its servers file again: the servers it lists now, those new or changed being reached. */
-export const reloadServers = async (): Promise<McpStatus | undefined> =>
-  statusOf(await request('POST', ENDPOINTS.mcp));
+/**
+ * The project's MCP servers and where each stands; asking starts those not started yet. Nothing when the daemon does
+ * not answer.
+ */
+export const readServers = async (projectId: string): Promise<McpStatus | undefined> =>
+  statusOf(await request('GET', serversAddress(projectId)));
+
+/** Has the daemon let every server of the project go and reach them all again. */
+export const reachServersAgain = async (projectId: string): Promise<McpStatus | undefined> =>
+  statusOf(await request('POST', serversAddress(projectId)));
+
+/**
+ * Adds a server to the project, or changes the one named `replaces`. The daemon sends the projects back changed, or a
+ * problem.
+ */
+export const setProjectMcpServer = (projectId: string, server: McpServerConfig, replaces?: string): void =>
+  daemon.send({ projectId, server, type: 'setProjectMcpServer', ...(replaces === undefined ? {} : { replaces }) });
+
+/** Takes a server out of the project, with what the project allowed it. */
+export const removeProjectMcpServer = (projectId: string, name: string): void =>
+  daemon.send({ name, projectId, type: 'removeProjectMcpServer' });

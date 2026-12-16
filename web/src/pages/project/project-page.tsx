@@ -23,10 +23,12 @@ import { presetOf } from '../../lib/presets';
 import { sessionsInProject } from '../../lib/project-groups';
 import { isSkillOn, SKILL_ORIGIN_LABELS } from '../../lib/project-skills';
 import {
+  CONFIG_PROJECT_TAB,
   CONFIG_TAB_LABELS,
   CONFIG_TABS,
   DEFAULT_PROJECT_TAB,
   isProjectTab,
+  MCP_CONFIG_TAB,
   PROJECT_TAB_LABELS,
 } from '../../lib/project-tabs';
 import { liveStatus } from '../../lib/session-status';
@@ -34,6 +36,8 @@ import { isSwcodeBaseIn } from '../../lib/swcode-base';
 import { ScSessionChoices } from '../../molecules/sc-session-choices';
 import { ScSessionRow } from '../../molecules/sc-session-row';
 import { ScTodoRow } from '../../molecules/sc-todo-row';
+import { ScProjectMcp } from '../../organisms/project/sc-project-mcp';
+import { ScProjectTokens } from '../../organisms/project/sc-project-tokens';
 import { ScProjectAllowed } from '../../organisms/sc-project-allowed';
 import { ScProjectArchitecture } from '../../organisms/sc-project-architecture';
 import { ScProjectSandbox } from '../../organisms/sc-project-sandbox';
@@ -171,9 +175,11 @@ export class ProjectPage extends ScElement {
     architecture: ref(ScProjectArchitecture),
     architectureOn: ref<JlSwitch>('.architecture-on'),
     choices: ref(ScSessionChoices),
+    configTabs: ref<JlTabs>('.config-tabs'),
     defaults: ref<JlCard>('.defaults'),
     empty: ref(JlEmpty),
     list: ref('.sessions'),
+    mcp: ref(ScProjectMcp),
     newSession: ref<JlButton>('.new-session'),
     notifications: ref<JlSwitch>('.notifies'),
     page: ref(JlPage),
@@ -190,6 +196,7 @@ export class ProjectPage extends ScElement {
     todoInput: ref(JlInput),
     todoList: ref('.todo-list'),
     todosEmpty: ref<JlEmpty>('.todos-empty'),
+    tokens: ref(ScProjectTokens),
     trust: ref<JlButton>('.trust'),
     untrusted: ref<JlAlert>('.untrusted'),
   }));
@@ -274,6 +281,10 @@ export class ProjectPage extends ScElement {
                 <ScProjectSandbox />
                 <ScProjectAllowed />
               </JlTabPanel>
+              <JlTabPanel name="mcp" label={CONFIG_TAB_LABELS.mcp.label} icon={CONFIG_TAB_LABELS.mcp.icon}>
+                <ScProjectMcp />
+                <ScProjectTokens />
+              </JlTabPanel>
               <JlTabPanel
                 name="architecture"
                 label={CONFIG_TAB_LABELS.architecture.label}
@@ -334,6 +345,7 @@ export class ProjectPage extends ScElement {
   onConnect(): void {
     const { choices } = this._refs;
     this._refs.tabs.events.register('change', (tab) => this.pickTab(tab));
+    this._refs.configTabs.events.register('change', () => this.followMcpTab());
     this._refs.remove.events.register('press', () => askToRemoveProject(this.route.id ?? ''));
     this._refs.trust.events.register('press', () => setProjectTrust(this.route.id ?? '', true));
     this._refs.reset.events.register('press', () => this.saveDefaults(undefined));
@@ -406,6 +418,8 @@ export class ProjectPage extends ScElement {
     this._refs.sandbox.project.set(project);
     this._refs.allowed.project.set(project);
     this._refs.schedules.project.set(project);
+    this._refs.mcp.project.set(project);
+    this._refs.tokens.project.set(project);
     this._refs.notifications.checked.set(project.notificationsOff !== true);
     this._refs.architectureOn.checked.set(project.architectureOff !== true);
     this._refs.architecture.project.set(project);
@@ -421,10 +435,18 @@ export class ProjectPage extends ScElement {
   /** The tab the page shows: the one its address names, or the sessions when it names none yet. */
   private showTab(tab: ProjectTab): void {
     this._refs.tabs.value.set(tab);
+    this.followMcpTab();
+  }
+
+  /** The MCP servers are read, which starts them, only while their tab shows. */
+  private followMcpTab(): void {
+    const shown = this._refs.tabs.value.get() === CONFIG_PROJECT_TAB;
+    this._refs.mcp.active.set(shown && this._refs.configTabs.value.get() === MCP_CONFIG_TAB);
   }
 
   /** A tab picked: the address follows, without leaving the page and what it holds. */
   private pickTab(tab: string): void {
+    this.followMcpTab();
     if (!isProjectTab(tab)) {
       return;
     }

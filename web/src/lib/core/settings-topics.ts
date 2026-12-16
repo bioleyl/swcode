@@ -39,19 +39,15 @@ export const MODEL_SETTINGS_TAB_LABELS: Readonly<Record<ModelSettingsTab, { labe
   thinking: { icon: 'brain', label: 'Thinking' },
 };
 
-/** The Network topic's own tabs: the MCP servers, the SSH hosts, and how swcode listens. */
-export const NETWORK_SETTINGS_TABS = ['mcp', 'ssh', 'network'] as const;
+/** The Network topic's own tabs: the SSH hosts, and how swcode listens. */
+export const NETWORK_SETTINGS_TABS = ['ssh', 'network'] as const;
 export type NetworkSettingsTab = (typeof NETWORK_SETTINGS_TABS)[number];
 
 export const NETWORK_SETTINGS_TAB_LABELS: Readonly<Record<NetworkSettingsTab, { label: string; icon: IconName }>> =
   {
-    mcp: { icon: 'plug', label: 'MCP servers' },
     network: { icon: 'network', label: 'Network' },
     ssh: { icon: 'server', label: 'SSH' },
   };
-
-/** The MCP servers whose tools the agent has: read while their tab is shown. */
-export const MCP_SETTINGS_TAB: NetworkSettingsTab = 'mcp';
 
 /** The Models topic's tabs whose editors read the models while shown. */
 export const SOURCES_SETTINGS_TAB: ModelSettingsTab = 'llm-servers';

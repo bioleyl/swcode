@@ -3,15 +3,14 @@ package app_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"swcode/daemon/fakellama"
-	"swcode/daemon/mcp"
 	"swcode/daemon/protocol"
 	"swcode/daemon/sessions"
 	. "swcode/daemon/testapp"
@@ -54,24 +53,21 @@ func fakeServer(t *testing.T) *httptest.Server {
 	return server
 }
 
-// withServers is a data folder whose servers file lists these servers, by name.
-func withServers(t *testing.T, addresses map[string]string) string {
+// withServers is the test's project with these servers at an address, by name.
+func withServers(t *testing.T, test *App, addresses map[string]string) protocol.Project {
 	t.Helper()
-	listed := map[string]any{}
-	for name, address := range addresses {
-		listed[name] = map[string]any{"url": address}
+	project := test.App.Projects.Ensure(test.Workspace, protocol.HostRef{Value: protocol.HostRefLocal{}})
+	for _, name := range slices.Sorted(maps.Keys(addresses)) {
+		if problem := test.App.Projects.SetMcpServer(project.ID, "", protocol.McpServerConfig{Name: name, URL: addresses[name]}); problem != "" {
+			t.Fatal(problem)
+		}
 	}
-	dataDir := t.TempDir()
-	data, _ := json.Marshal(map[string]any{"mcpServers": listed})
-	if err := os.WriteFile(filepath.Join(dataDir, mcp.File), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return dataDir
+	return project
 }
 
-func serversOf(t *testing.T, test *App, method string) protocol.McpStatus {
+func serversOf(t *testing.T, test *App, method string, projectID string) protocol.McpStatus {
 	t.Helper()
-	_, body := test.Call(method, protocol.EndpointMcp, nil)
+	_, body := test.Call(method, protocol.EndpointMcp+"?"+protocol.ProjectParam+"="+projectID, nil)
 	data, _ := json.Marshal(body)
 	var status protocol.McpStatus
 	if err := json.Unmarshal(data, &status); err != nil {
@@ -80,11 +76,11 @@ func serversOf(t *testing.T, test *App, method string) protocol.McpStatus {
 	return status
 }
 
-// untilReady waits for every server of the file to be reached.
-func untilReady(t *testing.T, test *App) {
+// untilReady waits for every server of the project to be reached.
+func untilReady(t *testing.T, test *App, projectID string) {
 	t.Helper()
 	test.Until("the MCP servers to be ready", func() bool {
-		status := serversOf(t, test, "GET")
+		status := serversOf(t, test, "GET", projectID)
 		for _, server := range status.Servers {
 			if server.State != protocol.McpServerStateReady {
 				return false
@@ -105,12 +101,13 @@ func toolNamesOf(request map[string]any) []string {
 	return names
 }
 
-func TestTheAgentHasTheToolsOfTheServersListedAndAsksBeforeItCallsOne(t *testing.T) {
+func TestTheAgentHasTheToolsOfItsProjectsServersAndAsksBeforeItCallsOne(t *testing.T) {
 	server := fakeServer(t)
-	test := Start(t, Options{DataDir: withServers(t, map[string]string{"greeter": server.URL}), Replies: []fakellama.Reply{
+	test := Start(t, Options{Replies: []fakellama.Reply{
 		call("mcp_greeter_greet", map[string]any{"name": "Ada"}), call("mcp_greeter_greet", map[string]any{"name": "Grace"}), text("Greeted."),
 	}})
-	untilReady(t, test)
+	// Nothing reached the server yet: the turn starts it and waits for it.
+	withServers(t, test, map[string]string{"greeter": server.URL})
 
 	sessionID := prompt(t, test, "Greet Ada and Grace")
 	Expect(t, test.WaitForEvent("permissionRequested", 1), `{"detail":{"kind":"text"}}`)
@@ -136,38 +133,83 @@ func TestTheAgentHasTheToolsOfTheServersListedAndAsksBeforeItCallsOne(t *testing
 	}
 }
 
-func TestTheServersFileIsReadAgainWhenAsked(t *testing.T) {
+func TestAProjectsServersAreListedChangedAndReachedAgain(t *testing.T) {
 	server := fakeServer(t)
-	dataDir := withServers(t, map[string]string{})
-	test := Start(t, Options{DataDir: dataDir, Replies: []fakellama.Reply{}})
-	if status := serversOf(t, test, "GET"); len(status.Servers) != 0 || status.File != filepath.Join(dataDir, mcp.File) {
-		t.Fatalf("before the file lists a server: %+v", status)
+	test := Start(t, Options{Replies: []fakellama.Reply{}})
+	project := withServers(t, test, map[string]string{})
+	if status := serversOf(t, test, "GET", project.ID); len(status.Servers) != 0 {
+		t.Fatalf("before the project lists a server: %+v", status)
+	}
+	if status, _ := test.Call("GET", protocol.EndpointMcp+"?"+protocol.ProjectParam+"=nope", nil); status != http.StatusNotFound {
+		t.Fatalf("another project's servers: %d", status)
 	}
 
-	data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"greeter": map[string]any{"url": server.URL}}})
-	if err := os.WriteFile(filepath.Join(dataDir, mcp.File), data, 0o600); err != nil {
-		t.Fatal(err)
+	// A server added while the page shows them is reached at once.
+	if problem := test.App.Projects.SetMcpServer(project.ID, "", protocol.McpServerConfig{Name: "greeter", URL: server.URL}); problem != "" {
+		t.Fatal(problem)
 	}
-	if status := serversOf(t, test, "POST"); len(status.Servers) != 1 || status.Servers[0].Name != "greeter" {
-		t.Fatalf("once read again: %+v", status)
-	}
-	untilReady(t, test)
-	if status := serversOf(t, test, "GET"); status.Servers[0].Tools != 1 || status.Servers[0].Target != server.URL {
+	untilReady(t, test, project.ID)
+	if status := serversOf(t, test, "GET", project.ID); status.Servers[0].Tools != 1 || status.Servers[0].Target != server.URL {
 		t.Fatalf("once reached: %+v", status)
 	}
-
-	if err := os.WriteFile(filepath.Join(dataDir, mcp.File), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
+	// Renamed, it keeps what the project allowed it; removed, that goes with it.
+	test.App.Projects.Allow(project.Path, project.Host, nil, nil, []string{"greeter"})
+	if problem := test.App.Projects.SetMcpServer(project.ID, "greeter", protocol.McpServerConfig{Name: "hello", URL: server.URL}); problem != "" {
+		t.Fatal(problem)
 	}
-	if status := serversOf(t, test, "POST"); len(status.Servers) != 0 || !strings.Contains(status.Problem, "not valid JSON") {
-		t.Fatalf("with a broken file: %+v", status)
+	untilReady(t, test, project.ID)
+	if status := serversOf(t, test, "POST", project.ID); len(status.Servers) != 1 || status.Servers[0].Name != "hello" {
+		t.Fatalf("renamed and reached again: %+v", status)
+	}
+	if renamed, _ := test.App.Projects.ByID(project.ID); !slices.Equal(renamed.Allowed.Servers, []string{"hello"}) {
+		t.Fatalf("allowed after the rename: %+v", renamed.Allowed)
+	}
+	if problem := test.App.Projects.RemoveMcpServer(project.ID, "hello"); problem != "" {
+		t.Fatal(problem)
+	}
+	removed, _ := test.App.Projects.ByID(project.ID)
+	if len(removed.McpServers) != 0 || len(removed.Allowed.Servers) != 0 || len(serversOf(t, test, "GET", project.ID).Servers) != 0 {
+		t.Fatalf("once removed: %+v", removed)
+	}
+}
+
+func TestAServerIsRefusedWhenItIsNotOneTheProjectCanKeep(t *testing.T) {
+	test := Start(t, Options{Replies: []fakellama.Reply{}})
+	project := withServers(t, test, map[string]string{"docs": "https://example.com/mcp"})
+	for _, refused := range []struct {
+		server   protocol.McpServerConfig
+		replaces string
+		says     string
+	}{
+		{server: protocol.McpServerConfig{Name: "docs", URL: "https://example.com/other"}, says: "already has"},
+		{server: protocol.McpServerConfig{Name: "both", Command: "npx", URL: "https://example.com"}, says: "not both"},
+		{server: protocol.McpServerConfig{Name: "none"}, says: "needs a command or an address"},
+		{server: protocol.McpServerConfig{Name: "ftp", URL: "ftp://example.com"}, says: "http"},
+		{server: protocol.McpServerConfig{Name: "env", Command: "npx", Env: map[string]string{"1BAD": "x"}}, says: "1BAD"},
+		{server: protocol.McpServerConfig{Name: "gone", URL: "https://example.com"}, replaces: "nope", says: "no MCP server named nope"},
+	} {
+		if problem := test.App.Projects.SetMcpServer(project.ID, refused.replaces, refused.server); !strings.Contains(problem, refused.says) {
+			t.Fatalf("%+v: %q", refused.server, problem)
+		}
+	}
+	// What is kept is only the kind it is: a program's headers, an address's arguments, are dropped.
+	if problem := test.App.Projects.SetMcpServer(project.ID, "", protocol.McpServerConfig{
+		Args: []string{"-y", "server"}, Command: " npx ", Env: map[string]string{" TOKEN ": "x"}, Headers: map[string]string{"a": "b"}, Name: "files",
+	}); problem != "" {
+		t.Fatal(problem)
+	}
+	kept, _ := test.App.Projects.ByID(project.ID)
+	Expect(t, kept.McpServers[1], `{"name":"files","command":"npx","args":["-y","server"],"env":{"TOKEN":"x"}}`)
+	if kept.McpServers[1].Headers != nil {
+		t.Fatalf("a program kept headers: %+v", kept.McpServers[1])
 	}
 }
 
 func TestAChatHasNoServerTools(t *testing.T) {
 	server := fakeServer(t)
-	test := Start(t, Options{DataDir: withServers(t, map[string]string{"greeter": server.URL}), Replies: []fakellama.Reply{text("Hello.")}})
-	untilReady(t, test)
+	test := Start(t, Options{Replies: []fakellama.Reply{text("Hello.")}})
+	project := withServers(t, test, map[string]string{"greeter": server.URL})
+	untilReady(t, test, project.ID)
 	session := test.NewSession(sessions.Request{Kind: protocol.SessionKindChat})
 	if problem := test.App.Sessions.SendPrompt(session.ID, "Hi", nil); problem != "" {
 		t.Fatal(problem)

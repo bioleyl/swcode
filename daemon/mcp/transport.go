@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"swcode/daemon/hosts"
 )
 
 const (
@@ -21,6 +21,11 @@ const (
 	maxMessage = 16 << 20
 	// exitGrace is how long a server has to end once its input is closed, before it is ended.
 	exitGrace = 2 * time.Second
+	// maxSaid is how much of a program's error stream is kept, and saidLines how many of its last lines tell why it
+	// ended.
+	maxSaid      = 2000
+	saidLines    = 3
+	programEnded = "the server's program ended"
 	// The headers of the HTTP transport.
 	headerSession = "Mcp-Session-Id"
 	headerVersion = "MCP-Protocol-Version"
@@ -51,22 +56,20 @@ type transport interface {
 
 // stdio talks to a program over its standard streams: a JSON message a line, each way.
 type stdio struct {
-	cmd     *exec.Cmd
+	program *hosts.Program
 	input   io.WriteCloser
 	writing sync.Mutex
 	mu      sync.Mutex
 	waiting map[int64]chan message
-	// ended is closed when the program's output ends: nothing more comes.
+	// said is the end of what the program wrote on its error stream: why it ended, when it ends at once.
+	said *tail
+	// ended is closed once the program ended and what it said is all read: nothing more comes.
 	ended chan struct{}
 }
 
-// startStdio starts a server's program, its environment the daemon's with the server's own on top.
-func startStdio(config ServerConfig) (*stdio, error) {
-	cmd := exec.Command(config.Command, config.Args...)
-	cmd.Env = os.Environ()
-	for name, value := range config.Env {
-		cmd.Env = append(cmd.Env, name+"="+value)
-	}
+// startStdio starts a server's program and reads what it answers.
+func startStdio(program *hosts.Program) (*stdio, error) {
+	cmd := program.Cmd
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -75,18 +78,59 @@ func startStdio(config ServerConfig) (*stdio, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	said := &tail{}
+	cmd.Stderr = said
+	// A program that left something running with its streams open is not waited for long.
+	cmd.WaitDelay = exitGrace
+	if err := program.Start(); err != nil {
 		return nil, err
 	}
-	started := &stdio{cmd: cmd, ended: make(chan struct{}), input: input, waiting: map[int64]chan message{}}
-	go started.read(output)
+	started := &stdio{ended: make(chan struct{}), input: input, program: program, said: said, waiting: map[int64]chan message{}}
+	go func() {
+		started.read(output)
+		_ = cmd.Wait()
+		program.Ended()
+		close(started.ended)
+	}()
 	return started, nil
+}
+
+// tail keeps the end of what a program writes on its error stream.
+type tail struct {
+	mu   sync.Mutex
+	kept []byte
+}
+
+func (t *tail) Write(data []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.kept = append(t.kept, data...)
+	if len(t.kept) > maxSaid {
+		t.kept = append([]byte{}, t.kept[len(t.kept)-maxSaid:]...)
+	}
+	return len(data), nil
+}
+
+// lastLines is the last lines it kept, on one line.
+func (t *tail) lastLines() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	lines := strings.Split(strings.TrimSpace(string(t.kept)), "\n")
+	last := strings.Join(lines[max(0, len(lines)-saidLines):], " ")
+	return strings.Join(strings.Fields(last), " ")
+}
+
+// endedProblem is why a call got no answer: the program ended, with the last of what it said.
+func (s *stdio) endedProblem() error {
+	if said := s.said.lastLines(); said != "" {
+		return errors.New(programEnded + ": " + said)
+	}
+	return errors.New(programEnded)
 }
 
 // read hands each line the program writes to the request it answers. A request of the program's own gets a no:
 // this client offers a server nothing.
 func (s *stdio) read(output io.Reader) {
-	defer close(s.ended)
 	lines := bufio.NewScanner(output)
 	lines.Buffer(make([]byte, 0, 64<<10), maxMessage)
 	for lines.Scan() {
@@ -160,7 +204,7 @@ func (s *stdio) call(ctx context.Context, out sent) (message, error) {
 		return got, nil
 	case <-s.ended:
 		forget()
-		return message{}, errors.New("the server's program ended")
+		return message{}, s.endedProblem()
 	case <-ctx.Done():
 		forget()
 		return message{}, ctx.Err()
@@ -169,16 +213,17 @@ func (s *stdio) call(ctx context.Context, out sent) (message, error) {
 
 func (s *stdio) notify(_ context.Context, out sent) error { return s.write(out.request) }
 
-// close ends the program: its input is closed, which a server takes as the word to leave, and it is ended when it
-// does not.
+// close ends the program: its input is closed, which a server takes as the word to leave, and it is ended with what
+// it started when it does not.
 func (s *stdio) close() {
 	_ = s.input.Close()
 	select {
 	case <-s.ended:
+		return
 	case <-time.After(exitGrace):
-		_ = s.cmd.Process.Kill()
+		s.program.Stop()
 	}
-	_ = s.cmd.Wait()
+	<-s.ended
 }
 
 // overHTTP talks to a server at an address: each message is a POST, answered at once or as a stream of events.

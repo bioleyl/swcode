@@ -28,7 +28,7 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 - **Sandbox**: on Linux (this computer, WSL, a server over SSH) the agent's commands run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox: they write only in the project, and your keys are not there. What must leave it asks first.
 - **Projects**: sessions are grouped by project; a project's page lists its sessions, sets what its new sessions start with, and turns its skills on and off.
 - **Skills**: reusable instructions for recurring tasks, loaded from your home folder or the project, and run as `/<skill>`.
-- **MCP servers**: list [Model Context Protocol](https://modelcontextprotocol.io) servers in a file and the agent has their tools beside its own, asking before it calls one.
+- **MCP servers**: give a project [Model Context Protocol](https://modelcontextprotocol.io) servers in its Config tab and the agent of its sessions has their tools beside its own, asking before it calls one. A server's headers can carry a token, `${NAME}`: the password git keeps for an address in your `~/.git-credentials`, which swcode reads there each time, and which the project's sandboxed commands may use for that address too, so the agent pushes where you do.
 - **Headless runs**: `swcode run "<prompt>"` starts a session from the command line and waits for its turn, for scripts and CI; the session stays in the app.
 - **Evals**: a dozen small tasks in `evals/`, scored on success, steps, tokens and time against your own llm-server, to judge a change of prompt, tool or model (`npm run eval`).
 - **Slash commands**: `/new` starts a session with the same settings, `/compact` summarizes the conversation now, `/peek` asks the agent something beside its work without entering the conversation, `/help` lists them all.
@@ -169,18 +169,12 @@ A command that needs more (a `git push` over ssh, an install outside the project
 
 ### MCP servers
 
-The agent of a Code session also has the tools of the [MCP](https://modelcontextprotocol.io) servers listed in `~/.swcode/mcp.json`, in the shape other agents use, so a server's entry can be copied from its documentation:
+The agent of a Code session also has the tools of its project's [MCP](https://modelcontextprotocol.io) servers. They are added, changed and removed in the project's Config → MCP servers tab, which lists them with where each stands (starting, ready with its tools, or failed and why) and starts them all again on a press. A server is one of two kinds, as servers' documentation gives them:
 
-```json
-{
-  "mcpServers": {
-    "docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer …" } },
-    "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"], "env": {} }
-  }
-}
-```
+- a **program** (a command, its arguments one a line, its environment as `NAME=value` lines), which swcode starts **on the project's host, in the project's folder**: this computer, a WSL distribution or a machine over SSH, so a project in WSL runs `npx` there and needs nothing installed on Windows;
+- an **address** (`https://…`, its headers as `Name: value` lines), reached over HTTP from the computer swcode runs on.
 
-A server with a `command` is a program swcode starts on the daemon's computer and talks to over its standard streams; one with a `url` is reached over HTTP. Settings → MCP servers lists them with where each stands (starting, ready with its tools, or failed and why) and reads the file again on a press. The model calls a tool as `mcp_<server>_<tool>`; swcode asks before each call unless the session runs everything, and "for this session" allows every tool of that server. Tools only: resources, prompts and a server's own requests to the model are not used. Chats and subagents do not get these tools.
+They are kept with the project in `~/.swcode/projects.json` (the data folder is yours alone), never in the project's folder. A project's servers start when one of its sessions is opened or runs, and a turn waits up to 20 seconds for those still starting. The model calls a tool as `mcp_<server>_<tool>`; swcode asks before each call unless the session runs everything, and "for this session" allows every tool of that server. Tools only: resources, prompts and a server's own requests to the model are not used. Chats and subagents do not get these tools.
 
 ### swcode-base
 

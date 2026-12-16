@@ -2,9 +2,12 @@ package hosts
 
 import (
 	"context"
+	"path"
 	"strings"
 	"sync"
 	"time"
+
+	"swcode/daemon/gitlogins"
 )
 
 const (
@@ -38,7 +41,7 @@ var (
 	// swcode's own data (its token, the sessions).
 	hiddenFolders = []string{".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".swcode"}
 	// hiddenFiles are the same, as files.
-	hiddenFiles = []string{".netrc", ".git-credentials"}
+	hiddenFiles = []string{".netrc", gitlogins.File}
 	// cacheFolders are what a sandboxed command may write under its home beside its workspace: where package
 	// managers and compilers keep what they fetched and built, without which no build goes through.
 	cacheFolders = []string{
@@ -59,11 +62,7 @@ func KeptInGitFolder(gitFolder string) []string {
 }
 
 func shellWords(paths []string) string {
-	quoted := make([]string, len(paths))
-	for index, path := range paths {
-		quoted[index] = ShellWord(path)
-	}
-	return strings.Join(quoted, " ")
+	return strings.Join(quotedWords(paths), " ")
 }
 
 // sandboxProbe says whether the host can make a sandbox (bubblewrap is there, and the system lets it make one:
@@ -104,6 +103,9 @@ type Sandbox struct {
 	Writable []string
 	// Kept are more paths the command reads but never writes, inside what it may write.
 	Kept []string
+	// Logins are the origins (`scheme://host[:port]`) whose logins in the person's ~/.git-credentials the command may
+	// use, its project's tokens: it sees a copy of the file holding only those. None, and the file is hidden whole.
+	Logins []string
 	// Host is what the host has to hide and to open, as it said when asked.
 	Host SandboxState
 }
@@ -127,6 +129,7 @@ func (s Sandbox) Wrap(command string) string {
 		"for at in " + shellWords(hidden) + `; do [ -d "$at" ] && set -- "$@" --tmpfs "$at"; done`,
 		"for at in " + shellWords(s.Host.HiddenFiles) + `; do [ -f "$at" ] && set -- "$@" --ro-bind /dev/null "$at"; done`,
 		"for at in " + shellWords(open) + `; do [ -d "$at" ] && set -- "$@" --bind "$at" "$at"; done`,
+		s.loginLines(),
 		// The repository's own folder is a mount of its own, which cannot be renamed: without it a command moves
 		// .git aside and puts one of its own there, whose settings and hooks git then runs outside the sandbox. A
 		// worktree's .git is a file naming its repository, which nothing in it writes. The hooks folder is made
@@ -138,6 +141,56 @@ func (s Sandbox) Wrap(command string) string {
 		sandboxProgram + ` "$@" -- bash -c ` + ShellWord(command),
 	}
 	return strings.Join(lines, "\n")
+}
+
+// loginsCopy is the copy of the person's ~/.git-credentials a sandboxed command sees, in its session's scratch folder.
+const loginsCopy = "/" + gitlogins.File
+
+// loginLines show the command, in the place of each credentials file the host hides, a copy holding only the logins
+// of its origins: made at each command, so a password changed in git is the one it finds, and readable by the person
+// only. Without origins, the copy an earlier command made is emptied: a token taken out of the project is gone from
+// it. Shell builtins only, but for the subshell the umask needs.
+func (s Sandbox) loginLines() string {
+	copied := ShellWord(s.Scratch + loginsCopy)
+	if len(s.Logins) == 0 {
+		return "[ -f " + copied + " ] && : > " + copied
+	}
+	files := shellWords(credentialFiles(s.Host.HiddenFiles))
+	return strings.Join([]string{
+		"( umask 077; for at in " + files + `; do [ -f "$at" ] && ` + keptLogins(s.Logins) + ` < "$at"; done > ` + copied + " )",
+		"for at in " + files + `; do [ -f "$at" ] && set -- "$@" --ro-bind ` + copied + ` "$at"; done`,
+	}, "\n")
+}
+
+// credentialFiles are the hidden files that are git's logins.
+func credentialFiles(hidden []string) []string {
+	files := []string{}
+	for _, file := range hidden {
+		if path.Base(file) == gitlogins.File {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
+// keptLogins prints the lines of git's logins file, read from its input, whose login is for one of the origins: a
+// line is `scheme://user:password@host[/path]`, the user, the password and the host percent-encoded (the port's
+// colon too: `localhost%3a5173`), so its first @ ends the user and the password, and printf decodes the host.
+func keptLogins(origins []string) string {
+	return `while IFS= read -r line || [ -n "$line" ]; do line=${line%$'\r'}; ` +
+		`case "$line" in *://*@*) ;; *) continue ;; esac; ` +
+		`scheme=${line%%://*}; rest=${line#*://}; who=${rest%%@*}; where=${rest#*@}; where=${where%%/*}; ` +
+		`printf -v where '%b' "${where//[%]/\\x}"; ` +
+		`case "$who" in */*) continue ;; esac; ` +
+		`case "${scheme,,}://${where,,}" in ` + strings.Join(quotedWords(origins), "|") + `) printf '%s\n' "$line" ;; esac; done`
+}
+
+func quotedWords(words []string) []string {
+	quoted := make([]string, len(words))
+	for index, word := range words {
+		quoted[index] = ShellWord(word)
+	}
+	return quoted
 }
 
 type probed struct {

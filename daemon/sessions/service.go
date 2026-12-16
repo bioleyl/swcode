@@ -89,9 +89,10 @@ type Deps struct {
 	Tools         tools.Box
 	SubagentTools tools.Box
 	ChatTools     tools.Box
-	// ServerTools is the tools of the MCP servers ready now, which the main agent of a coding session has beside its
-	// own: asked at each turn, since a server may have started or stopped since; nil for none.
-	ServerTools func() []tools.Tool
+	// ServerTools is the tools of the MCP servers of a folder's project ready now, which the main agent of a coding
+	// session has beside its own: asked at each turn, since a server may have started or stopped since; nil for
+	// none.
+	ServerTools func(ctx context.Context, folder string, host protocol.HostRef) []tools.Tool
 	// Search is the daemon's one web search, which keeps every session's searches apart in time.
 	Search web.Search
 	HTTP   *http.Client
@@ -128,6 +129,9 @@ type Deps struct {
 	ArchitectureOff func(path string, host protocol.HostRef) bool
 	// SandboxHidden are folders of this computer no sandboxed command sees: the daemon's own data.
 	SandboxHidden []string
+	// GitLogins are the origins whose logins of ~/.git-credentials a folder's project lets its sessions' sandboxed
+	// commands use: its tokens' addresses.
+	GitLogins func(path string, host protocol.HostRef) []string
 	// Todos are the projects' todos, which the agent opens and closes.
 	Todos tools.ProjectTodos
 	// ProposeWorkflow keeps a workflow the agent proposed as a draft of its project.

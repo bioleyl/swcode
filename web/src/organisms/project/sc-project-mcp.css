@@ -1,0 +1,38 @@
+:host {
+  display: block;
+  max-width: var(--jl-page-form);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-1);
+  margin-bottom: var(--jl-space-4);
+}
+
+.none {
+  margin-bottom: var(--jl-space-4);
+  font-size: var(--jl-font-md);
+  color: var(--jl-text-2);
+}
+
+jl-alert {
+  margin-bottom: var(--jl-space-4);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jl-space-2);
+}
+
+/* A row's own controls, at its end: where the server stands, then its change and its removal. */
+.end {
+  display: flex;
+  align-items: center;
+  gap: var(--jl-space-2);
+}
+
+[hidden] {
+  display: none;
+}

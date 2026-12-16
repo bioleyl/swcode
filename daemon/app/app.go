@@ -135,7 +135,7 @@ type App struct {
 	tailnet       tailnetAddress
 	// push tells the browsers that asked for it what a session needs, the app closed; nil when its key cannot be kept.
 	push *push.Service
-	// servers are the MCP servers the person listed, whose tools the agent has beside its own.
+	// servers are the MCP servers of the projects, whose tools the agent of their sessions has beside its own.
 	servers *mcp.Manager
 	// sandboxes knows which hosts can run the agent's commands in a sandbox; nil when the settings turn it off.
 	sandboxes *hosts.Sandboxes
@@ -251,9 +251,8 @@ func New(settings config.Config, options Options) (*App, error) {
 		imagesFolder: filepath.Join(settings.DataDir, imagesFolder), logger: logger, options: options, workspace: workspace,
 		pairing:       pairing.New(filepath.Join(settings.DataDir, devicesFile), options.Now, options.NewID),
 		deviceSockets: newDeviceSockets(),
-		servers:       mcp.NewManager(filepath.Join(settings.DataDir, mcp.File), options.HTTP, options.Version),
 	}
-	app.servers.Reload()
+	app.servers = mcp.NewManager(options.HTTP, options.Version, app.programsOf, app.loginsOf)
 	if settings.Sandbox {
 		app.sandboxes = hosts.NewSandboxes(options.Now)
 	}
@@ -310,6 +309,10 @@ func New(settings config.Config, options Options) (*App, error) {
 			project, _ := app.Projects.Find(path, host)
 			return project.SandboxOff
 		},
+		GitLogins: func(path string, host protocol.HostRef) []string {
+			project, _ := app.Projects.Find(path, host)
+			return projects.Origins(project)
+		},
 		ArchitectureOff: func(path string, host protocol.HostRef) bool {
 			project, _ := app.Projects.Find(path, host)
 			return project.ArchitectureOff
@@ -344,6 +347,7 @@ func New(settings config.Config, options Options) (*App, error) {
 	app.hub = newHub()
 	app.Sessions.Subscribe(app.hub.broadcast)
 	app.Projects.Subscribe(app.hub.broadcast)
+	app.followServers()
 	app.Workflows.Subscribe(app.hub.broadcast)
 	app.Models.Subscribe(app.hub.broadcast)
 	app.Terminals.Subscribe(app.hub.broadcast)

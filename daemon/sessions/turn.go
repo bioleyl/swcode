@@ -34,6 +34,8 @@ type place struct {
 	architecture bool
 	// agents is the agents the person defined, which the agent tool starts by name.
 	agents *definedAgents
+	// serverTools is the tools of the project's MCP servers ready when the turn started.
+	serverTools []tools.Tool
 }
 
 // The agent call's result: the subagent works, or waits its turn, and its report comes later in any case.
@@ -85,6 +87,9 @@ func (s *Service) prepare(ctx context.Context, session *live) (prepared, error) 
 		architecture: s.deps.ArchitectureOff == nil || !s.deps.ArchitectureOff(meta.projectFolder(), meta.Host),
 		agents:       agentsOf(host, meta.Workspace, untrusted),
 	}
+	if s.deps.ServerTools != nil {
+		where.serverTools = s.deps.ServerTools(ctx, meta.projectFolder(), meta.Host)
+	}
 	return prepared{
 		main: main, setup: s.setupFor(session, meta, main, where, main.Vision, limit), subagent: subagent, subagents: limit, where: where,
 	}, nil
@@ -105,6 +110,9 @@ func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, host
 	sandbox := &hosts.Sandbox{Host: state, Scratch: s.realPath(ctx, session, host, scratch), Workspace: s.realPath(ctx, session, host, meta.Workspace)}
 	if hosts.IsLocal(meta.Host) {
 		sandbox.Hidden = s.deps.SandboxHidden
+	}
+	if s.deps.GitLogins != nil {
+		sandbox.Logins = s.deps.GitLogins(meta.projectFolder(), meta.Host)
 	}
 	// A worktree commits into its repository's own .git folder, which is elsewhere: it is opened, but for what git
 	// runs by itself later.
@@ -271,7 +279,7 @@ func (s *Service) failTurn(session *live, message *agent.PromptMessage, err erro
 }
 
 // toolsFor is the main agent's tools: without agent when the preset allows no subagents, without the architecture
-// report when the project turned it off, and with the tools of the MCP servers ready now.
+// report when the project turned it off, and with the tools of the project's MCP servers ready now.
 func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place) tools.Box {
 	box := s.deps.Tools
 	if meta.WorkflowStepID != "" {
@@ -283,10 +291,10 @@ func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place
 	if !where.architecture {
 		box = box.Without(protocol.ToolNameArchitecture)
 	}
-	if s.deps.ServerTools == nil {
+	if len(where.serverTools) == 0 {
 		return box
 	}
-	return box.With(s.deps.ServerTools())
+	return box.With(where.serverTools)
 }
 
 func (s *Service) setupFor(session *live, meta Meta, main llm.Choice, where place, sees bool, limit *protocol.SubagentLimit) agent.Setup {

@@ -245,6 +245,7 @@ func (h handlers) ListHosts(protocol.ClientMessageListHosts) struct{} {
 // first events, with what came after them.
 func (h handlers) OpenSession(message protocol.ClientMessageOpenSession) struct{} {
 	h.app.hub.open(h.socket, message.SessionID)
+	h.app.warmServers(message.SessionID)
 	if message.Since > 0 {
 		if since, ok := h.app.Sessions.Resume(message.SessionID, message.Since); ok {
 			h.reply(since)
@@ -319,6 +320,22 @@ func (h handlers) SetProjectScheduleOn(message protocol.ClientMessageSetProjectS
 
 func (h handlers) RemoveProjectSchedule(message protocol.ClientMessageRemoveProjectSchedule) struct{} {
 	return h.problem(h.app.Projects.RemoveSchedule(message.ProjectID, message.ScheduleID))
+}
+
+func (h handlers) SetProjectMcpServer(message protocol.ClientMessageSetProjectMcpServer) struct{} {
+	return h.problem(h.app.Projects.SetMcpServer(message.ProjectID, message.Replaces, message.Server))
+}
+
+func (h handlers) RemoveProjectMcpServer(message protocol.ClientMessageRemoveProjectMcpServer) struct{} {
+	return h.problem(h.app.Projects.RemoveMcpServer(message.ProjectID, message.Name))
+}
+
+func (h handlers) SetProjectToken(message protocol.ClientMessageSetProjectToken) struct{} {
+	return h.problem(h.app.Projects.SetToken(message.ProjectID, message.Replaces, message.Token))
+}
+
+func (h handlers) RemoveProjectToken(message protocol.ClientMessageRemoveProjectToken) struct{} {
+	return h.problem(h.app.Projects.RemoveToken(message.ProjectID, message.Name))
 }
 
 func (h handlers) SaveWorkflow(message protocol.ClientMessageSaveWorkflow) struct{} {

@@ -28,8 +28,6 @@ export interface E2eOptions {
   homeFiles?: Readonly<Record<string, string>>;
   /** Run the agent's commands in a sandbox where this machine can make one; never, when left out. */
   sandbox?: boolean;
-  /** Files of the daemon's data folder, by path: its MCP servers file, mcp.json. */
-  dataFiles?: Readonly<Record<string, string>>;
   /** The model llm-server serves, gpt-oss-120b when left out. */
   model?: string;
   /** Whether that model sees pictures. */

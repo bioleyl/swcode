@@ -1,0 +1,15 @@
+:host {
+  display: contents;
+}
+
+.body,
+.program,
+.address {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-4);
+}
+
+[hidden] {
+  display: none;
+}

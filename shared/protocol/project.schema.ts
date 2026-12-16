@@ -79,6 +79,72 @@ export const ProjectScheduleSchema = z.object({
 });
 export type ProjectSchedule = z.infer<typeof ProjectScheduleSchema>;
 
+/** How many MCP servers a project lists, and how long a server's name may be: it names the server's tools. */
+export const MAX_MCP_SERVERS = 30;
+export const MAX_MCP_SERVER_NAME = 32;
+/** A server's name: letters, digits, `-` and `_`, since the model calls its tools `mcp_<server>_<tool>`. */
+export const McpServerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_MCP_SERVER_NAME)
+  .regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, - and _');
+
+/**
+ * An MCP server of a project: a program started on the project's host, in its folder, and talked to over its
+ * standard streams, with its arguments and environment; or an address the daemon reaches over HTTP, with its
+ * headers. Exactly one of `command` and `url`.
+ */
+export const McpServerConfigSchema = z.object({
+  args: z.array(z.string()).optional(),
+  command: z.string().trim().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  name: McpServerNameSchema,
+  url: z.string().trim().optional(),
+});
+export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
+
+/** Where an MCP server stands: being reached, ready with its tools, or failed, with why. */
+export const McpServerStateSchema = z.enum(['starting', 'ready', 'failed']);
+export type McpServerState = z.infer<typeof McpServerStateSchema>;
+
+/** One MCP server of a project as the daemon holds it: its name, its command or address, and where it stands. */
+export const McpServerSchema = z.object({
+  name: z.string(),
+  problem: z.string().optional(),
+  state: McpServerStateSchema,
+  target: z.string(),
+  tools: z.number().int().min(0),
+});
+export type McpServer = z.infer<typeof McpServerSchema>;
+
+/**
+ * `GET /api/mcp?project=<id>`, and `POST` to reach them all again: where each of the project's MCP servers stands.
+ * Asking starts those not started yet.
+ */
+export const McpStatusSchema = z.object({ servers: z.array(McpServerSchema) });
+export type McpStatus = z.infer<typeof McpStatusSchema>;
+
+/** How many tokens a project names, and how long a token's name may be. */
+export const MAX_PROJECT_TOKENS = 10;
+export const MAX_TOKEN_NAME = 64;
+/** A token's name: a shell variable's, since an MCP server's headers and environment write it `${NAME}`. */
+export const TokenNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_TOKEN_NAME)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'letters, digits and _, not starting with a digit');
+
+/**
+ * A token of a project: the password git keeps in the person's ~/.git-credentials for an address, kept there by git
+ * (swcode reads it there each time). `${name}` in the project's MCP servers' headers and environment stands for it, and its
+ * sessions' sandboxed commands see that login in their ~/.git-credentials. The address is `http(s)://host[:port]`.
+ */
+export const ProjectTokenSchema = z.object({ address: z.string().trim(), name: TokenNameSchema });
+export type ProjectToken = z.infer<typeof ProjectTokenSchema>;
+
 /** A folder sessions work in, on a host, with a name for people: the folder's, at first. */
 // The most a project's check after an edit is: a command line.
 export const MAX_AFTER_EDIT = 500;
@@ -97,6 +163,8 @@ export const ProjectSchema = z.object({
   // Projects from before hosts are on this computer.
   host: HostRefSchema.default(LOCAL_HOST),
   id: z.string(),
+  // The MCP servers whose tools its sessions' main agent has beside its own.
+  mcpServers: z.array(McpServerConfigSchema).max(MAX_MCP_SERVERS).optional(),
   name: z.string(),
   // Its sessions tell the person on the device that shows them, unless turned off here: the device's own setting
   // decides for it.
@@ -110,6 +178,8 @@ export const ProjectSchema = z.object({
   skillsOff: z.array(z.string()).default([]),
   // What is left to do in the project, in the order it was added.
   todos: z.array(ProjectTodoSchema).default([]),
+  // The logins of ~/.git-credentials its MCP servers and its sessions' sandboxed commands may use.
+  tokens: z.array(ProjectTokenSchema).max(MAX_PROJECT_TOKENS).optional(),
   // Added from a folder that was already there, and not trusted yet: its notes (AGENTS.md) and its own skills are
   // kept from the agent, which follows them as the person's words, and its commands keep their sandbox.
   untrusted: z.boolean().optional(),

@@ -7,7 +7,6 @@ import { SETTINGS_SAVED } from '../../lib/settings-saved';
 import {
   DEFAULT_SETTINGS_TOPIC,
   isSettingsTopic,
-  MCP_SETTINGS_TAB,
   MODEL_SETTINGS_TAB_LABELS,
   MODEL_SETTINGS_TABS,
   NETWORK_SETTINGS_TAB_LABELS,
@@ -19,7 +18,6 @@ import {
 } from '../../lib/settings-topics';
 import { ScAppUpdateSettings } from '../../organisms/sc-app-update-settings';
 import { ScComputers } from '../../organisms/sc-computers';
-import { ScMcpServers } from '../../organisms/sc-mcp-servers';
 import { ScModelsEditor } from '../../organisms/sc-models-editor';
 import { ScSshHosts } from '../../organisms/sc-ssh-hosts';
 import { ScStartupSettings } from '../../organisms/sc-startup-settings';
@@ -91,8 +89,8 @@ const portNote = (port: string): string =>
 
 /**
  * The settings of this swcode, a tab for each topic, each with its own address: the models, their llm-servers, the
- * picture server, the presets and how much the agents think; where projects go; the MCP servers, the SSH hosts and how
- * it listens; how it starts, the other computers and its updates. The settings file's topics save together; the others
+ * picture server, the presets and how much the agents think; where projects go; the SSH hosts and how it listens;
+ * how it starts, the other computers and its updates. The settings file's topics save together; the others
  * save as they change. Saving the file restarts the daemon on it; a setting set in the environment cannot change.
  */
 export class SettingsPage extends ScElement {
@@ -111,7 +109,6 @@ export class SettingsPage extends ScElement {
 
   private readonly _refs = this.useRefs((ref) => ({
     feedback: ref(JlAlert),
-    mcp: ref(ScMcpServers),
     modelTabs: ref<JlTabs>('.model-tabs'),
     networkTabs: ref<JlTabs>('.network-tabs'),
     presetsEditor: ref<ScModelsEditor>('.presets-editor'),
@@ -149,7 +146,6 @@ export class SettingsPage extends ScElement {
 
   /** What each tab of the Network topic shows. */
   private readonly _networkTabNodes: Readonly<Record<NetworkSettingsTab, () => Node>> = {
-    mcp: () => <ScMcpServers />,
     network: () => this.filePaneNode('network'),
     ssh: () => <ScSshHosts />,
   };
@@ -209,10 +205,10 @@ export class SettingsPage extends ScElement {
     );
   }
 
-  /** The Network topic: the MCP servers, the SSH hosts, and how swcode listens. */
+  /** The Network topic: the SSH hosts, and how swcode listens. */
   private networkNode(): Node {
     return (
-      <JlTabs class="network-tabs" label="Network" value={MCP_SETTINGS_TAB}>
+      <JlTabs class="network-tabs" label="Network" value={NETWORK_SETTINGS_TABS[0]}>
         {NETWORK_SETTINGS_TABS.map((tab) =>
           this.tabNode(tab, NETWORK_SETTINGS_TAB_LABELS[tab], this._networkTabNodes[tab]())
         )}
@@ -282,7 +278,6 @@ export class SettingsPage extends ScElement {
   private renderTopic(topic: SettingsTopic): void {
     const pane = this._paneOf[topic]?.();
     this._refs.save.hidden = pane === undefined || !FILE_PANES.has(pane);
-    this._refs.mcp.active.set(topic === NETWORK_TOPIC && this._refs.networkTabs.value.get() === MCP_SETTINGS_TAB);
     // The models' editors read the models while their tab is shown: the other one may have changed them.
     const modelTab = this._refs.modelTabs.value.get();
     this._refs.sourcesEditor.active.set(topic === MODELS_TOPIC && modelTab === SOURCES_SETTINGS_TAB);

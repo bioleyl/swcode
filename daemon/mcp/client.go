@@ -27,10 +27,10 @@ type Client struct {
 	modern  bool
 }
 
-// Connect reaches a server and readies it: its program started, or its address asked, then the handshake where
-// the server has one. clientVersion is swcode's, which a server is told.
-func Connect(ctx context.Context, config ServerConfig, httpClient *http.Client, clientVersion string) (*Client, error) {
-	carrier, err := transportOf(config, httpClient)
+// Connect reaches a server and readies it: its program started where it runs, or its address asked, then the
+// handshake where the server has one. clientVersion is swcode's, which a server is told.
+func Connect(ctx context.Context, config ServerConfig, where Place, httpClient *http.Client, clientVersion string) (*Client, error) {
+	carrier, err := transportOf(config, where, httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -42,14 +42,17 @@ func Connect(ctx context.Context, config ServerConfig, httpClient *http.Client, 
 	return client, nil
 }
 
-func transportOf(config ServerConfig, httpClient *http.Client) (transport, error) {
+func transportOf(config ServerConfig, where Place, httpClient *http.Client) (transport, error) {
 	if config.URL != "" {
 		return &overHTTP{client: httpClient, headers: config.Headers, url: config.URL}, nil
 	}
 	if config.Command == "" {
 		return nil, errors.New("it has neither a command nor a url")
 	}
-	return startStdio(config)
+	if where.Programs == nil {
+		return nil, errors.New("its project's host cannot start a program")
+	}
+	return startStdio(where.Programs.Program(where.Folder, config.Command, config.Args, config.Env))
 }
 
 // shakeHands tells the server who asks and which revision, as servers up to legacyVersion want before anything

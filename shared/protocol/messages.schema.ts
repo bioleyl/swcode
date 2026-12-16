@@ -9,8 +9,10 @@ import {
   HostRefSchema,
   MAX_AFTER_EDIT,
   MAX_PINNED_TODOS,
+  McpServerConfigSchema,
   NewFolderNameSchema,
   ProjectSchema,
+  ProjectTokenSchema,
   ScheduleEverySchema,
   SchedulePromptSchema,
   ScheduleTimeSchema,
@@ -308,6 +310,24 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('setProjectScheduleOn'),
   }),
   z.object({ projectId: z.string(), scheduleId: z.string(), type: z.literal('removeProjectSchedule') }),
+  // An MCP server of the project: added, or the one named `replaces` changed (its name too). Its tools reach the
+  // project's sessions from their next turn; the daemon reaches it again.
+  z.object({
+    projectId: z.string(),
+    replaces: z.string().optional(),
+    server: McpServerConfigSchema,
+    type: z.literal('setProjectMcpServer'),
+  }),
+  z.object({ name: z.string().min(1), projectId: z.string(), type: z.literal('removeProjectMcpServer') }),
+  // A token of the project: added, or the one named `replaces` changed (its name too). Its MCP servers are reached
+  // again, and its sessions' commands see its login from their next command.
+  z.object({
+    projectId: z.string(),
+    replaces: z.string().optional(),
+    token: ProjectTokenSchema,
+    type: z.literal('setProjectToken'),
+  }),
+  z.object({ name: z.string().min(1), projectId: z.string(), type: z.literal('removeProjectToken') }),
   // A workflow as the editor holds it, saved: a new one when it names no id, a change of that one when it does. The
   // daemon gives it its id and dates, and every app hears the list again. A draft waits for confirmWorkflow.
   z.object({ id: z.string().optional(), type: z.literal('saveWorkflow'), workflow: WorkflowDraftSchema }),

@@ -31,13 +31,21 @@ var AllowedRules = []AllowedRule{AllowedRuleProgram, AllowedRuleOutside, Allowed
 
 const MaxAfterEdit = 500
 
+const MaxMcpServers = 30
+
+const MaxMcpServerName = 32
+
 const MaxPinnedTodos = 20
+
+const MaxProjectTokens = 10
 
 const MaxSchedules = 50
 
 const MaxSchedulePrompt = 2000
 
 const MaxTodoText = 500
+
+const MaxTokenName = 64
 
 const MaxWorkflows = 100
 
@@ -144,13 +152,15 @@ const TokenParam = "token"
 
 var pattern1 = regexp.MustCompile("^[A-Za-z0-9+/]+={0,2}$")
 
-var pattern2 = regexp.MustCompile("^([01]\\d|2[0-3]):[0-5]\\d$")
+var pattern2 = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 
-var pattern3 = regexp.MustCompile("^[A-Za-z0-9_-]+$")
+var pattern3 = regexp.MustCompile("^([01]\\d|2[0-3]):[0-5]\\d$")
 
-var pattern4 = regexp.MustCompile("^[^/\\\\]+$")
+var pattern4 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 
-var pattern5 = regexp.MustCompile("^\\d{6}$")
+var pattern5 = regexp.MustCompile("^[^/\\\\]+$")
+
+var pattern6 = regexp.MustCompile("^\\d{6}$")
 
 type ArchitectureDecision string
 
@@ -231,6 +241,23 @@ const (
 func (v AllowedRule) Valid() bool {
 	switch v {
 	case AllowedRuleProgram, AllowedRuleOutside, AllowedRuleServer:
+		return true
+	}
+	return false
+}
+
+type McpServerState string
+
+const (
+	McpServerStateStarting McpServerState = "starting"
+	McpServerStateReady    McpServerState = "ready"
+	McpServerStateFailed   McpServerState = "failed"
+)
+
+// Valid tells whether v is one of the McpServerState values.
+func (v McpServerState) Valid() bool {
+	switch v {
+	case McpServerStateStarting, McpServerStateReady, McpServerStateFailed:
 		return true
 	}
 	return false
@@ -471,23 +498,6 @@ const (
 func (v PeekState) Valid() bool {
 	switch v {
 	case PeekStateWaiting, PeekStateAnswering, PeekStateDone, PeekStateFailed:
-		return true
-	}
-	return false
-}
-
-type McpServerState string
-
-const (
-	McpServerStateStarting McpServerState = "starting"
-	McpServerStateReady    McpServerState = "ready"
-	McpServerStateFailed   McpServerState = "failed"
-)
-
-// Valid tells whether v is one of the McpServerState values.
-func (v McpServerState) Valid() bool {
-	switch v {
-	case McpServerStateStarting, McpServerStateReady, McpServerStateFailed:
 		return true
 	}
 	return false
@@ -1025,6 +1035,84 @@ func (v *HostRefSSH) Normalize() error {
 	return nil
 }
 
+type McpServerConfig struct {
+	Args    []string          `json:"args,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Name    string            `json:"name"`
+	URL     string            `json:"url,omitempty"`
+}
+
+func (v *McpServerConfig) UnmarshalJSON(data []byte) error {
+	type plain McpServerConfig
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = McpServerConfig(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *McpServerConfig) Normalize() error {
+	v.Command = strings.TrimSpace(v.Command)
+	v.Name = strings.TrimSpace(v.Name)
+	if utf8.RuneCountInString(v.Name) < 1 {
+		return fmt.Errorf("%s: must not be empty", "name")
+	}
+	if utf8.RuneCountInString(v.Name) > 32 {
+		return fmt.Errorf("%s: at most 32 characters", "name")
+	}
+	if !pattern2.MatchString(v.Name) {
+		return fmt.Errorf("%s: %s", "name", "letters, digits, - and _")
+	}
+	v.URL = strings.TrimSpace(v.URL)
+	return nil
+}
+
+type McpServer struct {
+	Name    string         `json:"name"`
+	Problem string         `json:"problem,omitempty"`
+	State   McpServerState `json:"state"`
+	Target  string         `json:"target"`
+	Tools   int            `json:"tools"`
+}
+
+func (v *McpServer) UnmarshalJSON(data []byte) error {
+	type plain McpServer
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = McpServer(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *McpServer) Normalize() error {
+	if !v.State.Valid() {
+		return fmt.Errorf("%s: unknown value %q", "state", v.State)
+	}
+	if v.Tools < 0 {
+		return fmt.Errorf("%s: at least 0", "tools")
+	}
+	return nil
+}
+
+type McpStatus struct {
+	Servers []McpServer `json:"servers"`
+}
+
+func (v McpStatus) MarshalJSON() ([]byte, error) {
+	type plain McpStatus
+	p := plain(v)
+	if p.Servers == nil {
+		p.Servers = []McpServer{}
+	}
+	return json.Marshal(p)
+}
+
 type ProjectAllowed struct {
 	Outside  []string `json:"outside"`
 	Programs []string `json:"programs"`
@@ -1085,7 +1173,7 @@ func (v *ProjectSchedule) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *ProjectSchedule) Normalize() error {
-	if !pattern2.MatchString(v.At) {
+	if !pattern3.MatchString(v.At) {
 		return fmt.Errorf("%s: %s", "at", "a time of the day, such as 08:00")
 	}
 	if !v.Every.Valid() {
@@ -1115,6 +1203,7 @@ type Project struct {
 	Defaults         *SessionDefaults  `json:"defaults,omitempty"`
 	Host             HostRef           `json:"host"`
 	ID               string            `json:"id"`
+	McpServers       []McpServerConfig `json:"mcpServers,omitempty"`
 	Name             string            `json:"name"`
 	NotificationsOff bool              `json:"notificationsOff,omitempty"`
 	Path             string            `json:"path"`
@@ -1122,6 +1211,7 @@ type Project struct {
 	Schedules        []ProjectSchedule `json:"schedules,omitempty"`
 	SkillsOff        []string          `json:"skillsOff"`
 	Todos            []ProjectTodo     `json:"todos"`
+	Tokens           []ProjectToken    `json:"tokens,omitempty"`
 	Untrusted        bool              `json:"untrusted,omitempty"`
 }
 
@@ -1149,8 +1239,14 @@ func (v *Project) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *Project) Normalize() error {
+	if len(v.McpServers) > 30 {
+		return fmt.Errorf("%s: at most 30", "mcpServers")
+	}
 	if len(v.Schedules) > 50 {
 		return fmt.Errorf("%s: at most 50", "schedules")
+	}
+	if len(v.Tokens) > 10 {
+		return fmt.Errorf("%s: at most 10", "tokens")
 	}
 	return nil
 }
@@ -1181,6 +1277,37 @@ func (v *ProjectTodo) Normalize() error {
 	}
 	if utf8.RuneCountInString(v.Text) > 500 {
 		return fmt.Errorf("%s: at most 500 characters", "text")
+	}
+	return nil
+}
+
+type ProjectToken struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+}
+
+func (v *ProjectToken) UnmarshalJSON(data []byte) error {
+	type plain ProjectToken
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ProjectToken(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ProjectToken) Normalize() error {
+	v.Address = strings.TrimSpace(v.Address)
+	v.Name = strings.TrimSpace(v.Name)
+	if utf8.RuneCountInString(v.Name) < 1 {
+		return fmt.Errorf("%s: must not be empty", "name")
+	}
+	if utf8.RuneCountInString(v.Name) > 64 {
+		return fmt.Errorf("%s: at most 64 characters", "name")
+	}
+	if !pattern4.MatchString(v.Name) {
+		return fmt.Errorf("%s: %s", "name", "letters, digits and _, not starting with a digit")
 	}
 	return nil
 }
@@ -1292,7 +1419,7 @@ func (v *WorkflowStep) Normalize() error {
 	if utf8.RuneCountInString(v.ID) > 80 {
 		return fmt.Errorf("%s: at most 80 characters", "id")
 	}
-	if !pattern3.MatchString(v.ID) {
+	if !pattern2.MatchString(v.ID) {
 		return fmt.Errorf("%s: %s", "id", "letters, digits, - and _")
 	}
 	if !v.Kind.Valid() {
@@ -1341,7 +1468,7 @@ func (v *WorkflowExit) Normalize() error {
 	if utf8.RuneCountInString(v.ID) > 80 {
 		return fmt.Errorf("%s: at most 80 characters", "id")
 	}
-	if !pattern3.MatchString(v.ID) {
+	if !pattern2.MatchString(v.ID) {
 		return fmt.Errorf("%s: %s", "id", "letters, digits, - and _")
 	}
 	v.Label = strings.TrimSpace(v.Label)
@@ -2905,6 +3032,14 @@ func (ClientMessageSetProjectScheduleOn) isClientMessage() {}
 
 func (ClientMessageRemoveProjectSchedule) isClientMessage() {}
 
+func (ClientMessageSetProjectMcpServer) isClientMessage() {}
+
+func (ClientMessageRemoveProjectMcpServer) isClientMessage() {}
+
+func (ClientMessageSetProjectToken) isClientMessage() {}
+
+func (ClientMessageRemoveProjectToken) isClientMessage() {}
+
 func (ClientMessageSaveWorkflow) isClientMessage() {}
 
 func (ClientMessageConfirmWorkflow) isClientMessage() {}
@@ -3236,6 +3371,30 @@ func (u *ClientMessage) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = value
+	case "\"setProjectMcpServer\"":
+		var value ClientMessageSetProjectMcpServer
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "\"removeProjectMcpServer\"":
+		var value ClientMessageRemoveProjectMcpServer
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "\"setProjectToken\"":
+		var value ClientMessageSetProjectToken
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "\"removeProjectToken\"":
+		var value ClientMessageRemoveProjectToken
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
 	case "\"saveWorkflow\"":
 		var value ClientMessageSaveWorkflow
 		if err := json.Unmarshal(data, &value); err != nil {
@@ -3359,6 +3518,10 @@ type ClientMessageMapper[R any] interface {
 	AddProjectSchedule(ClientMessageAddProjectSchedule) R
 	SetProjectScheduleOn(ClientMessageSetProjectScheduleOn) R
 	RemoveProjectSchedule(ClientMessageRemoveProjectSchedule) R
+	SetProjectMcpServer(ClientMessageSetProjectMcpServer) R
+	RemoveProjectMcpServer(ClientMessageRemoveProjectMcpServer) R
+	SetProjectToken(ClientMessageSetProjectToken) R
+	RemoveProjectToken(ClientMessageRemoveProjectToken) R
 	SaveWorkflow(ClientMessageSaveWorkflow) R
 	ConfirmWorkflow(ClientMessageConfirmWorkflow) R
 	RemoveWorkflow(ClientMessageRemoveWorkflow) R
@@ -3473,6 +3636,14 @@ func MapClientMessage[R any](u ClientMessage, m ClientMessageMapper[R]) R {
 		return m.SetProjectScheduleOn(value)
 	case ClientMessageRemoveProjectSchedule:
 		return m.RemoveProjectSchedule(value)
+	case ClientMessageSetProjectMcpServer:
+		return m.SetProjectMcpServer(value)
+	case ClientMessageRemoveProjectMcpServer:
+		return m.RemoveProjectMcpServer(value)
+	case ClientMessageSetProjectToken:
+		return m.SetProjectToken(value)
+	case ClientMessageRemoveProjectToken:
+		return m.RemoveProjectToken(value)
 	case ClientMessageSaveWorkflow:
 		return m.SaveWorkflow(value)
 	case ClientMessageConfirmWorkflow:
@@ -4495,7 +4666,7 @@ func (v *ClientMessageCreateProject) Normalize() error {
 	if utf8.RuneCountInString(v.NewFolder) > 255 {
 		return fmt.Errorf("%s: at most 255 characters", "newFolder")
 	}
-	if v.NewFolder != "" && !pattern4.MatchString(v.NewFolder) {
+	if v.NewFolder != "" && !pattern5.MatchString(v.NewFolder) {
 		return fmt.Errorf("%s: %s", "newFolder", "a folder name, without / or \\")
 	}
 	return nil
@@ -4715,7 +4886,7 @@ func (v *ClientMessageAddProjectSchedule) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *ClientMessageAddProjectSchedule) Normalize() error {
-	if !pattern2.MatchString(v.At) {
+	if !pattern3.MatchString(v.At) {
 		return fmt.Errorf("%s: %s", "at", "a time of the day, such as 08:00")
 	}
 	if !v.Every.Valid() {
@@ -4764,6 +4935,100 @@ func (v ClientMessageRemoveProjectSchedule) MarshalJSON() ([]byte, error) {
 		Key string `json:"type"`
 		plain
 	}{"removeProjectSchedule", p})
+}
+
+type ClientMessageSetProjectMcpServer struct {
+	ProjectID string          `json:"projectId"`
+	Replaces  string          `json:"replaces,omitempty"`
+	Server    McpServerConfig `json:"server"`
+}
+
+func (v ClientMessageSetProjectMcpServer) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageSetProjectMcpServer
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"setProjectMcpServer", p})
+}
+
+type ClientMessageRemoveProjectMcpServer struct {
+	Name      string `json:"name"`
+	ProjectID string `json:"projectId"`
+}
+
+func (v ClientMessageRemoveProjectMcpServer) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageRemoveProjectMcpServer
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"removeProjectMcpServer", p})
+}
+
+func (v *ClientMessageRemoveProjectMcpServer) UnmarshalJSON(data []byte) error {
+	type plain ClientMessageRemoveProjectMcpServer
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ClientMessageRemoveProjectMcpServer(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ClientMessageRemoveProjectMcpServer) Normalize() error {
+	if utf8.RuneCountInString(v.Name) < 1 {
+		return fmt.Errorf("%s: must not be empty", "name")
+	}
+	return nil
+}
+
+type ClientMessageSetProjectToken struct {
+	ProjectID string       `json:"projectId"`
+	Replaces  string       `json:"replaces,omitempty"`
+	Token     ProjectToken `json:"token"`
+}
+
+func (v ClientMessageSetProjectToken) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageSetProjectToken
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"setProjectToken", p})
+}
+
+type ClientMessageRemoveProjectToken struct {
+	Name      string `json:"name"`
+	ProjectID string `json:"projectId"`
+}
+
+func (v ClientMessageRemoveProjectToken) MarshalJSON() ([]byte, error) {
+	type plain ClientMessageRemoveProjectToken
+	p := plain(v)
+	return json.Marshal(struct {
+		Key string `json:"type"`
+		plain
+	}{"removeProjectToken", p})
+}
+
+func (v *ClientMessageRemoveProjectToken) UnmarshalJSON(data []byte) error {
+	type plain ClientMessageRemoveProjectToken
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = ClientMessageRemoveProjectToken(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *ClientMessageRemoveProjectToken) Normalize() error {
+	if utf8.RuneCountInString(v.Name) < 1 {
+		return fmt.Errorf("%s: must not be empty", "name")
+	}
+	return nil
 }
 
 type ClientMessageSaveWorkflow struct {
@@ -6284,50 +6549,6 @@ func (v ModelsSavedFailed) MarshalJSON() ([]byte, error) {
 	}{false, p})
 }
 
-type McpServer struct {
-	Name    string         `json:"name"`
-	Problem string         `json:"problem,omitempty"`
-	State   McpServerState `json:"state"`
-	Target  string         `json:"target"`
-	Tools   int            `json:"tools"`
-}
-
-func (v *McpServer) UnmarshalJSON(data []byte) error {
-	type plain McpServer
-	p := plain{}
-	if err := json.Unmarshal(data, &p); err != nil {
-		return err
-	}
-	*v = McpServer(p)
-	return v.Normalize()
-}
-
-// Normalize trims and checks what the app sent, as its schema does.
-func (v *McpServer) Normalize() error {
-	if !v.State.Valid() {
-		return fmt.Errorf("%s: unknown value %q", "state", v.State)
-	}
-	if v.Tools < 0 {
-		return fmt.Errorf("%s: at least 0", "tools")
-	}
-	return nil
-}
-
-type McpStatus struct {
-	File    string      `json:"file"`
-	Problem string      `json:"problem,omitempty"`
-	Servers []McpServer `json:"servers"`
-}
-
-func (v McpStatus) MarshalJSON() ([]byte, error) {
-	type plain McpStatus
-	p := plain(v)
-	if p.Servers == nil {
-		p.Servers = []McpServer{}
-	}
-	return json.Marshal(p)
-}
-
 // ModelsAnswer holds one of its variants, told apart by "ok".
 type ModelsAnswer struct {
 	Value ModelsAnswerVariant
@@ -6936,7 +7157,7 @@ func (v *PairPendingRequest) UnmarshalJSON(data []byte) error {
 
 // Normalize trims and checks what the app sent, as its schema does.
 func (v *PairPendingRequest) Normalize() error {
-	if !pattern5.MatchString(v.Number) {
+	if !pattern6.MatchString(v.Number) {
 		return fmt.Errorf("%s: %s", "number", "is 6 digits")
 	}
 	return nil
@@ -6986,7 +7207,7 @@ func (v *PairRequest) Normalize() error {
 	if utf8.RuneCountInString(v.Name) > 60 {
 		return fmt.Errorf("%s: at most 60 characters", "name")
 	}
-	if !pattern5.MatchString(v.Number) {
+	if !pattern6.MatchString(v.Number) {
 		return fmt.Errorf("%s: %s", "number", "is 6 digits")
 	}
 	return nil

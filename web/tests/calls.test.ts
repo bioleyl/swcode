@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { anyStarting, SERVER_STATES, serverLine } from '../src/lib/mcp-view';
+import {
+  anyStarting,
+  configLine,
+  entriesOf,
+  formOf,
+  SERVER_STATES,
+  serverLine,
+  serverOf,
+  statusOf,
+} from '../src/lib/mcp-view';
 import { ALLOWED_RULE_LABELS, allowedRows } from '../src/lib/project-allowed';
 import { projectGrantLabel, sessionGrantLabel, toolLabel } from '../src/lib/tool-labels';
 
-import type { Project } from '../../shared/protocol/project.schema';
-import type { McpServer } from '../../shared/protocol/settings.schema';
+import type { McpServer, McpServerConfig, Project } from '../../shared/protocol/project.schema';
+import type { McpServerForm } from '../src/types/mcp.types';
 
 const server = (changes: Partial<McpServer>): McpServer => ({
   name: 'files',
@@ -36,6 +45,87 @@ describe('an MCP server’s row', () => {
     expect(SERVER_STATES.failed.tone).toBe('danger');
     expect(anyStarting([server({}), server({ state: 'starting' })])).toBe(true);
     expect(anyStarting([server({}), server({ state: 'failed' })])).toBe(false);
+  });
+
+  it('says what a server is before the daemon says where it stands', () => {
+    expect(configLine({ args: ['-y', 'server-files', '.'], command: 'npx', name: 'files' })).toBe(
+      'npx -y server-files .'
+    );
+    expect(configLine({ name: 'docs', url: 'https://example.com/mcp' })).toBe('https://example.com/mcp');
+    expect(statusOf({ servers: [server({})] }, 'files')).toEqual(server({}));
+    expect(statusOf({ servers: [server({})] }, 'docs')).toBeUndefined();
+    expect(statusOf(undefined, 'files')).toBeUndefined();
+  });
+});
+
+const PROGRAM: McpServerConfig = {
+  args: ['-y', '@modelcontextprotocol/server-filesystem', 'my folder'],
+  command: 'npx',
+  // biome-ignore lint/style/useNamingConvention: environment variables are named as the program reads them
+  env: { API_KEY: 'a=b', DEBUG: '1' },
+  name: 'files',
+};
+const ADDRESS: McpServerConfig = {
+  // biome-ignore lint/style/useNamingConvention: headers are named as HTTP names them
+  headers: { Authorization: 'Bearer: x' },
+  name: 'docs',
+  url: 'https://example.com/mcp',
+};
+
+const form = (changes: Partial<McpServerForm>): McpServerForm => ({ ...formOf(undefined), ...changes });
+
+describe('an MCP server’s dialog', () => {
+  it('gives back the server it was opened on, a line per argument, variable and header', () => {
+    expect(formOf(PROGRAM)).toMatchObject({
+      args: '-y\n@modelcontextprotocol/server-filesystem\nmy folder',
+      env: 'API_KEY=a=b\nDEBUG=1',
+      kind: 'program',
+    });
+    expect(formOf(ADDRESS)).toMatchObject({ headers: 'Authorization: Bearer: x', kind: 'address' });
+    expect(serverOf(formOf(PROGRAM), [])).toEqual({ ok: true, server: PROGRAM });
+    expect(serverOf(formOf(ADDRESS), [])).toEqual({ ok: true, server: ADDRESS });
+  });
+
+  it('keeps only what the kind it is has, and nothing empty', () => {
+    expect(
+      serverOf(form({ args: '\n', command: ' uvx ', env: '', headers: 'X: y', name: 'git', url: 'https://x' }), [])
+    ).toEqual({
+      ok: true,
+      server: { command: 'uvx', name: 'git' },
+    });
+    expect(
+      serverOf(form({ args: 'a', headers: '', kind: 'address', name: 'web', url: 'https://x.dev/mcp' }), [])
+    ).toEqual({
+      ok: true,
+      server: { name: 'web', url: 'https://x.dev/mcp' },
+    });
+  });
+
+  it('refuses a server the project cannot keep, and says why', () => {
+    const refused = (changes: Partial<McpServerForm>, taken: string[] = []): string => {
+      const read = serverOf(form({ command: 'npx', name: 'files', ...changes }), taken);
+      return read.ok ? '' : read.problem;
+    };
+    expect(refused({ name: '' })).toContain('letters, digits');
+    expect(refused({ name: 'my files' })).toContain('letters, digits');
+    expect(refused({ name: 'x'.repeat(33) })).toContain('32 at most');
+    expect(refused({}, ['files'])).toContain('already has');
+    expect(refused({ command: ' ' })).toContain('needs its command');
+    expect(refused({ env: 'TOKEN' })).toContain('TOKEN');
+    expect(refused({ env: '1TOKEN=x' })).toContain('1TOKEN');
+    expect(refused({ kind: 'address', url: 'example.com/mcp' })).toContain('http');
+    expect(refused({ kind: 'address', url: 'ftp://example.com' })).toContain('http');
+    expect(refused({ headers: 'Bearer x', kind: 'address', url: 'https://example.com' })).toContain('Bearer x');
+  });
+
+  it('reads variables and headers by their first separator', () => {
+    expect(entriesOf(' a = 1 \n\nb=x=y', 'env')).toEqual({ entries: { a: '1', b: 'x=y' }, ok: true });
+    expect(entriesOf('=nameless', 'env')).toEqual({ line: '=nameless', ok: false });
+    expect(entriesOf('Authorization: Bearer a:b', 'headers')).toEqual({
+      // biome-ignore lint/style/useNamingConvention: headers are named as HTTP names them
+      entries: { Authorization: 'Bearer a:b' },
+      ok: true,
+    });
   });
 });
 
