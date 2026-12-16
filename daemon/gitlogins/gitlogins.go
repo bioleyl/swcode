@@ -57,6 +57,12 @@ func Password(file []byte, origin string) (string, bool) {
 	return first.password, found
 }
 
+// User is who that login is for.
+func User(file []byte, origin string) (string, bool) {
+	first, found := firstFor(file, origin)
+	return first.user, found
+}
+
 func firstFor(file []byte, origin string) (login, bool) {
 	for line := range strings.Lines(string(file)) {
 		if each, read := loginOf(line); read && each.origin == origin {

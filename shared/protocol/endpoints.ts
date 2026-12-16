@@ -33,6 +33,10 @@ export const ENDPOINTS = {
   settings: '/api/settings',
   // POST an llm-server's address: the models it serves.
   settingsModels: '/api/settings/models',
+  // POST a setup link: what it sets up, without using it.
+  setupLink: '/api/setup-link',
+  // POST a setup link and a folder: the project it sets up there, cloned, with its token and MCP server.
+  setupLinkUse: '/api/setup-link/use',
   // GET ?project=<id>: the skills the project's sessions find, read on its host.
   skills: '/api/skills',
   socket: '/api/socket',

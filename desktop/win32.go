@@ -22,6 +22,7 @@ var (
 	procDispatchMessageW      = user32.NewProc("DispatchMessageW")
 	procPostQuitMessage       = user32.NewProc("PostQuitMessage")
 	procPostMessageW          = user32.NewProc("PostMessageW")
+	procSendMessageTimeoutW   = user32.NewProc("SendMessageTimeoutW")
 	procLoadImageW            = user32.NewProc("LoadImageW")
 	procLoadCursorW           = user32.NewProc("LoadCursorW")
 	procFindWindowW           = user32.NewProc("FindWindowW")

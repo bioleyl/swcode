@@ -15,14 +15,14 @@ const appRunning = "swcode is open: quit it (Quit swcode, in its icon's menu), t
 // runOrInstall runs the app its person opened, from the programs folder. Opened from anywhere else (a download), it
 // installs itself there first, in place of an older one, and starts from there: the shortcuts it makes open that
 // one. A test copy runs where it is with --here.
-func runOrInstall() error {
+func runOrInstall(link string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	target := selfinstall.Target(os.Getenv("LOCALAPPDATA"))
 	if selfinstall.Installed(exe, target) {
-		return runApp(true)
+		return runApp(true, link)
 	}
 	// A program that runs cannot be replaced: the app's, or the daemon's alone.
 	if running(instanceMutex) || running(daemonMutex) {

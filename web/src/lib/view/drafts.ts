@@ -15,3 +15,7 @@ export function withDraft(drafts: DraftTexts, place: string, text: string): Draf
   const next = text === '' ? others : { ...others, [place]: text };
   return Object.fromEntries(Object.entries(next).slice(-MAX_DRAFTS));
 }
+
+/** A draft with a message proposed for it: what the person had typed stays, and nothing is written twice. */
+export const withMessage = (draft: string, message: string): string =>
+  draft.includes(message) ? draft : [draft, message].filter((text) => text !== '').join('\n\n');

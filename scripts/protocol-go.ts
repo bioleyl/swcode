@@ -17,6 +17,7 @@ import * as picture from '../shared/protocol/picture.schema.js';
 import * as project from '../shared/protocol/project.schema.js';
 import * as session from '../shared/protocol/session.schema.js';
 import * as settings from '../shared/protocol/settings.schema.js';
+import * as setupLink from '../shared/protocol/setup-link.schema.js';
 import * as skill from '../shared/protocol/skill.schema.js';
 import * as startup from '../shared/protocol/startup.schema.js';
 import * as update from '../shared/protocol/update.schema.js';
@@ -30,6 +31,7 @@ const MODULES: readonly Record<string, unknown>[] = [
   choices,
   picture,
   project,
+  setupLink,
   workflow,
   skill,
   session,

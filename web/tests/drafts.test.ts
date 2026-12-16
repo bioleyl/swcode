@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_DRAFTS, withDraft } from '../src/lib/drafts';
+import { MAX_DRAFTS, withDraft, withMessage } from '../src/lib/drafts';
 
 describe('withDraft', () => {
   it('keeps what was typed for a place, beside the other places', () => {
@@ -22,5 +22,14 @@ describe('withDraft', () => {
     expect(Object.keys(past)).toHaveLength(MAX_DRAFTS);
     expect(past.s0).toBeUndefined();
     expect(past['one-more']).toBe('x');
+  });
+});
+
+describe('withMessage', () => {
+  it('puts a proposed message after what was typed, once', () => {
+    expect(withMessage('', 'Take a ticket.')).toBe('Take a ticket.');
+    expect(withMessage('Hold on', 'Take a ticket.')).toBe('Hold on\n\nTake a ticket.');
+    expect(withMessage('Hold on\n\nTake a ticket.', 'Take a ticket.')).toBe('Hold on\n\nTake a ticket.');
+    expect(withMessage('Hold on', '')).toBe('Hold on');
   });
 });

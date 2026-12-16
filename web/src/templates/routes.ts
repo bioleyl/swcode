@@ -19,6 +19,8 @@ export const ROUTES = defineRoutes({
   newInProject: { page: HomePage, path: '/new/:project' },
   newSession: { page: HomePage, path: '/new' },
   newChat: { page: NewChatPage, path: '/chat' },
+  // A setup link, as the desktop app opens one: the project dialog shows over the new page.
+  setupLink: { page: HomePage, path: '/connect/:link' },
   settingsTopic: { page: SettingsPage, path: '/settings/:topic' },
   settings: { page: SettingsPage, path: '/settings' },
   workflow: { page: WorkflowsPage, path: '/workflows/:id' },

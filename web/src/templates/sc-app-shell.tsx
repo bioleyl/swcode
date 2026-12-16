@@ -8,10 +8,12 @@ import {
   JlSearchButton,
   JlTabBar,
   JlToaster,
+  toast,
 } from '@syware/jlib';
 
 import { BASE_STYLES, ScElement } from '../base/sc-element';
 import { daemonLine, llmUnreachable } from '../lib/daemon-lines';
+import { NEW_DRAFT_PLACES, withMessage } from '../lib/drafts';
 import { matchCommands, PALETTE_ACTION, paletteCommands, paletteTarget } from '../lib/palette';
 import { removalConsequence, sessionInProject, sessionsInProject } from '../lib/project-groups';
 import { COMPUTERS_TOPIC, SETTINGS_TOPICS } from '../lib/settings-topics';
@@ -24,6 +26,7 @@ import { storedComputers } from '../services/computer-store';
 import { daemon } from '../services/daemon';
 import { daemonState, daemonStatusBus } from '../services/daemon-status';
 import { inDesktopApp } from '../services/desktop';
+import { draftOf, keepDraft } from '../services/drafts';
 import {
   HOME_PATH,
   hrefOf,
@@ -61,9 +64,10 @@ import styles from './sc-app-shell.css?inline';
 import type { ActiveRoute } from '@jadis/core';
 import type { PaletteCommand, TabBarItem } from '@syware/jlib';
 import type { SettingsTopic } from '../lib/settings-topics';
-import type { Project, SessionKind } from '../types/app-shell.types';
+import type { SessionKind } from '../types/app-shell.types';
 import type { DaemonState } from '../types/daemon.types';
 import type { PaletteTarget, PaletteTargetMap } from '../types/palette.types';
+import type { NewProject } from '../types/project.types';
 import type { RouteName } from './routes';
 
 const HASH_CHANGE = 'hashchange';
@@ -93,7 +97,8 @@ interface Place {
  * The addresses with no page of their own (swcode's link, `/`, an address it does not know): they lead to the new
  * page of the mode left last, so the app opens as the person left it.
  */
-const LEADING_ON: ReadonlySet<string> = new Set<RouteName>(['home', 'notFound']);
+const LEADING_ON: ReadonlySet<string> = new Set<RouteName>(['home', 'notFound', 'setupLink']);
+const SETUP_LINK: RouteName = 'setupLink';
 
 /**
  * The place of each page: a new page does not compile until it says. A session's mode is its kind, once listed; the
@@ -115,6 +120,7 @@ const PLACES: Readonly<Record<RouteName, (params: Record<string, string>) => Pla
   sessions: () => ({ nav: '', tab: TAB.sessions }),
   settings: () => ({ nav: '', tab: TAB.settings }),
   settingsTopic: () => ({ nav: '', tab: TAB.settings }),
+  setupLink: () => ({ nav: '', tab: '' }),
   workflow: () => ({ mode: 'code', nav: NAV_ID.workflows, tab: '' }),
   workflows: () => ({ mode: 'code', nav: NAV_ID.workflows, tab: '' }),
 };
@@ -238,7 +244,7 @@ export class ScAppShell extends ScElement {
 
   /** The project dialog the palette and the pages open, and what a new or removed project does. */
   private wireProjects(): void {
-    this._refs.projectDialog.events.register('created', (project) => void this.openNewProject(project));
+    this._refs.projectDialog.events.register('created', (made) => void this.openNewProject(made));
     this.onBus(projectListBus, 'open', () => this._refs.projectDialog.open());
     this.onBus(projectListBus, 'remove', (projectId) => void this.removeProject(projectId));
     this.onBus(projectListBus, 'changed', () => this._refs.nav.projects.set([...allProjects()]));
@@ -372,7 +378,10 @@ export class ScAppShell extends ScElement {
    * skills), which the agent follows as the person's, so the person says first whether they trust it. Not now keeps
    * them from the agent until the project's Config says otherwise.
    */
-  private async openNewProject(project: Project): Promise<void> {
+  private async openNewProject({ project, prompt = '', warning }: NewProject): Promise<void> {
+    if (warning !== undefined) {
+      toast({ heading: project.name, text: warning, tone: 'warn' });
+    }
     if (project.untrusted === true) {
       const trusted = await confirmDialog({
         cancelLabel: 'Not now',
@@ -384,6 +393,9 @@ export class ScAppShell extends ScElement {
         setProjectTrust(project.id, true);
       }
     }
+    // The first message a setup link proposes waits in the composer: the person sends it, or not.
+    const draft = draftOf(NEW_DRAFT_PLACES.code);
+    keepDraft(NEW_DRAFT_PLACES.code, { ...draft, text: withMessage(draft.text, prompt) });
     navigate(newSessionPath(project.id));
   }
 
@@ -414,7 +426,11 @@ export class ScAppShell extends ScElement {
 
   private follow(route: ActiveRoute): void {
     if (LEADING_ON.has(route.name)) {
+      const { link } = route.params;
       redirect(newPathOf(workMode()));
+      if (route.name === SETUP_LINK && link !== undefined) {
+        this._refs.projectDialog.open(link);
+      }
       return;
     }
     this._route = route;

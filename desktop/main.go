@@ -6,7 +6,7 @@
 // while a session works. With --daemon it is the server alone, which the app shows when it starts after it; the
 // window also shows other computers' swcode, paired with it. It runs once: opened again, its window comes forward.
 // Opened from anywhere but the programs folder (a download), it installs itself there first; --here runs a copy
-// where it is, to try a build. A newer version installed from the app's Updates takes its place and starts again.
+// where it is, to try a build. Windows opens it with a swcode:// link too, whose page its window then shows. A newer version installed from the app's Updates takes its place and starts again.
 package main
 
 import (
@@ -19,6 +19,8 @@ import (
 
 	"github.com/wailsapp/wails/webview2/webviewloader"
 	"golang.org/x/sys/windows"
+
+	"swcode/desktop/links"
 )
 
 const (
@@ -60,25 +62,30 @@ var launchFlags = map[string]launch{
 	flagMinimized: launchTray, flagDaemon: launchDaemon, flagHere: launchHere,
 }
 
-// launches is what each launch runs, and how its failure is told.
+// launches is what each launch runs, given the link the program was opened with (none when empty), and how its
+// failure is told.
 var launches = map[launch]struct {
-	run     func() error
+	run     func(link string) error
 	failure string
 }{
 	launchApp:    {run: runOrInstall, failure: failedStart},
-	launchHere:   {run: func() error { return runApp(true) }, failure: failedStart},
-	launchTray:   {run: func() error { return runApp(false) }, failure: failedStart},
-	launchDaemon: {run: runDaemon, failure: failedStart},
+	launchHere:   {run: func(link string) error { return runApp(true, link) }, failure: failedStart},
+	launchTray:   {run: func(string) error { return runApp(false, "") }, failure: failedStart},
+	launchDaemon: {run: func(string) error { return runDaemon() }, failure: failedStart},
 }
 
-func launchOf(arguments []string) launch {
-	if len(arguments) == 0 {
-		return launchApp
+// launchOf is how the arguments start the program, and the swcode:// link after the flag, if there is one.
+func launchOf(arguments []string) (launch, string) {
+	started := launchApp
+	if len(arguments) > 0 {
+		if found, known := launchFlags[arguments[0]]; known {
+			started, arguments = found, arguments[1:]
+		}
 	}
-	if found, known := launchFlags[arguments[0]]; known {
-		return found
+	if len(arguments) > 0 && links.IsLink(arguments[0]) {
+		return started, arguments[0]
 	}
-	return launchApp
+	return started, ""
 }
 
 func init() {
@@ -87,18 +94,19 @@ func init() {
 }
 
 func main() {
-	started := launches[launchOf(afterReplaced(os.Args[1:]))]
-	if err := started.run(); err != nil {
+	how, link := launchOf(afterReplaced(os.Args[1:]))
+	started := launches[how]
+	if err := started.run(link); err != nil {
 		showError(fmt.Sprintf(started.failure, err))
 		os.Exit(1)
 	}
 }
 
-// runApp runs the app: its window opened, or only its icon, as at logon.
-func runApp(opened bool) error {
+// runApp runs the app: its window opened, on the page of a link when there is one, or only its icon, as at logon.
+func runApp(opened bool, link string) error {
 	if !firstInstance() {
 		if opened {
-			bringForward()
+			bringForward(link)
 		}
 		return nil
 	}
@@ -122,7 +130,8 @@ func runApp(opened bool) error {
 		return err
 	}
 	keepShortcuts(exe, folders)
-	if err := openWindow(server, first, folders, opened); err != nil {
+	keepScheme(exe)
+	if err := openWindow(server, first, folders, opened, link); err != nil {
 		server.stop(first)
 		return err
 	}
@@ -139,9 +148,9 @@ func firstInstance() bool {
 	return !errors.Is(err, windows.ERROR_ALREADY_EXISTS)
 }
 
-// bringForward has the app already running open its window, rather than a second app: it may bring it to the front,
-// which Windows allows the program the person just started.
-func bringForward() {
+// bringForward has the app already running open its window, on the page of a link when there is one, rather than a
+// second app: it may bring it to the front, which Windows allows the program the person just started.
+func bringForward(link string) {
 	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(utf16(windowClass))), 0)
 	if hwnd == 0 {
 		return
@@ -149,5 +158,7 @@ func bringForward() {
 	process := uint32(0)
 	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&process)))
 	_, _, _ = procAllowSetForegroundWindow.Call(uintptr(process))
-	postMessage(hwnd, wmOpen, 0)
+	if !handOver(hwnd, link) {
+		postMessage(hwnd, wmOpen, 0)
+	}
 }

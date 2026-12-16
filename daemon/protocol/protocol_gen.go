@@ -47,6 +47,10 @@ const MaxTodoText = 500
 
 const MaxTokenName = 64
 
+const MaxSetupLink = 500
+
+const SetupLinkPath = "/api/connect/"
+
 const MaxWorkflows = 100
 
 const MaxWorkflowBrief = 20000
@@ -133,6 +137,8 @@ const (
 	EndpointSandbox              = "/api/sandbox"
 	EndpointSettings             = "/api/settings"
 	EndpointSettingsModels       = "/api/settings/models"
+	EndpointSetupLink            = "/api/setup-link"
+	EndpointSetupLinkUse         = "/api/setup-link/use"
 	EndpointSkills               = "/api/skills"
 	EndpointSocket               = "/api/socket"
 	EndpointStartup              = "/api/startup"
@@ -1315,6 +1321,264 @@ func (v *ProjectToken) Normalize() error {
 type SandboxView struct {
 	Available bool   `json:"available"`
 	Problem   string `json:"problem,omitempty"`
+}
+
+type SetupReadRequest struct {
+	Link string `json:"link"`
+}
+
+func (v *SetupReadRequest) UnmarshalJSON(data []byte) error {
+	type plain SetupReadRequest
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = SetupReadRequest(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *SetupReadRequest) Normalize() error {
+	v.Link = strings.TrimSpace(v.Link)
+	if utf8.RuneCountInString(v.Link) < 1 {
+		return fmt.Errorf("%s: must not be empty", "link")
+	}
+	if utf8.RuneCountInString(v.Link) > 500 {
+		return fmt.Errorf("%s: at most 500 characters", "link")
+	}
+	return nil
+}
+
+// SetupRead holds one of its variants, told apart by "ok".
+type SetupRead struct {
+	Value SetupReadVariant
+}
+
+type SetupReadVariant interface {
+	isSetupRead()
+}
+
+func (SetupReadOk) isSetupRead() {}
+
+func (SetupReadFailed) isSetupRead() {}
+
+func (u SetupRead) MarshalJSON() ([]byte, error) {
+	if u.Value == nil {
+		return nil, errors.New("protocol: an empty SetupRead")
+	}
+	return json.Marshal(u.Value)
+}
+
+func (u *SetupRead) UnmarshalJSON(data []byte) error {
+	var head struct {
+		Key json.RawMessage `json:"ok"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return err
+	}
+	switch string(head.Key) {
+	case "true":
+		var value SetupReadOk
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "false":
+		var value SetupReadFailed
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	default:
+		return fmt.Errorf("protocol: no SetupRead with ok %s", head.Key)
+	}
+	return nil
+}
+
+// SetupReadMapper has a method per variant: a new variant does not compile until its mappers have one.
+type SetupReadMapper[R any] interface {
+	Ok(SetupReadOk) R
+	Failed(SetupReadFailed) R
+}
+
+// MapSetupRead calls the mapper's method for the variant u holds.
+func MapSetupRead[R any](u SetupRead, m SetupReadMapper[R]) R {
+	switch value := u.Value.(type) {
+	case SetupReadOk:
+		return m.Ok(value)
+	case SetupReadFailed:
+		return m.Failed(value)
+	}
+	panic(fmt.Sprintf("protocol: an empty or unknown SetupRead %T", u.Value))
+}
+
+type SetupReadOk struct {
+	Setup SetupView `json:"setup"`
+}
+
+func (v SetupReadOk) MarshalJSON() ([]byte, error) {
+	type plain SetupReadOk
+	p := plain(v)
+	return json.Marshal(struct {
+		Key bool `json:"ok"`
+		plain
+	}{true, p})
+}
+
+type SetupView struct {
+	Description string `json:"description"`
+	Folder      string `json:"folder"`
+	Person      string `json:"person"`
+	Project     string `json:"project"`
+	Server      string `json:"server"`
+	Service     string `json:"service"`
+}
+
+type SetupReadFailed struct {
+	Problem string `json:"problem"`
+}
+
+func (v SetupReadFailed) MarshalJSON() ([]byte, error) {
+	type plain SetupReadFailed
+	p := plain(v)
+	return json.Marshal(struct {
+		Key bool `json:"ok"`
+		plain
+	}{false, p})
+}
+
+type SetupUseRequest struct {
+	Folder string  `json:"folder"`
+	Host   HostRef `json:"host"`
+	Link   string  `json:"link"`
+	Name   string  `json:"name"`
+}
+
+func (v *SetupUseRequest) UnmarshalJSON(data []byte) error {
+	type plain SetupUseRequest
+	p := plain{}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*v = SetupUseRequest(p)
+	return v.Normalize()
+}
+
+// Normalize trims and checks what the app sent, as its schema does.
+func (v *SetupUseRequest) Normalize() error {
+	v.Folder = strings.TrimSpace(v.Folder)
+	if utf8.RuneCountInString(v.Folder) < 1 {
+		return fmt.Errorf("%s: must not be empty", "folder")
+	}
+	v.Link = strings.TrimSpace(v.Link)
+	if utf8.RuneCountInString(v.Link) < 1 {
+		return fmt.Errorf("%s: must not be empty", "link")
+	}
+	if utf8.RuneCountInString(v.Link) > 500 {
+		return fmt.Errorf("%s: at most 500 characters", "link")
+	}
+	v.Name = strings.TrimSpace(v.Name)
+	if utf8.RuneCountInString(v.Name) < 1 {
+		return fmt.Errorf("%s: must not be empty", "name")
+	}
+	if utf8.RuneCountInString(v.Name) > 255 {
+		return fmt.Errorf("%s: at most 255 characters", "name")
+	}
+	if !pattern5.MatchString(v.Name) {
+		return fmt.Errorf("%s: %s", "name", "a folder name, without / or \\")
+	}
+	return nil
+}
+
+// SetupUsed holds one of its variants, told apart by "ok".
+type SetupUsed struct {
+	Value SetupUsedVariant
+}
+
+type SetupUsedVariant interface {
+	isSetupUsed()
+}
+
+func (SetupUsedOk) isSetupUsed() {}
+
+func (SetupUsedFailed) isSetupUsed() {}
+
+func (u SetupUsed) MarshalJSON() ([]byte, error) {
+	if u.Value == nil {
+		return nil, errors.New("protocol: an empty SetupUsed")
+	}
+	return json.Marshal(u.Value)
+}
+
+func (u *SetupUsed) UnmarshalJSON(data []byte) error {
+	var head struct {
+		Key json.RawMessage `json:"ok"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return err
+	}
+	switch string(head.Key) {
+	case "true":
+		var value SetupUsedOk
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	case "false":
+		var value SetupUsedFailed
+		if err := json.Unmarshal(data, &value); err != nil {
+			return err
+		}
+		u.Value = value
+	default:
+		return fmt.Errorf("protocol: no SetupUsed with ok %s", head.Key)
+	}
+	return nil
+}
+
+// SetupUsedMapper has a method per variant: a new variant does not compile until its mappers have one.
+type SetupUsedMapper[R any] interface {
+	Ok(SetupUsedOk) R
+	Failed(SetupUsedFailed) R
+}
+
+// MapSetupUsed calls the mapper's method for the variant u holds.
+func MapSetupUsed[R any](u SetupUsed, m SetupUsedMapper[R]) R {
+	switch value := u.Value.(type) {
+	case SetupUsedOk:
+		return m.Ok(value)
+	case SetupUsedFailed:
+		return m.Failed(value)
+	}
+	panic(fmt.Sprintf("protocol: an empty or unknown SetupUsed %T", u.Value))
+}
+
+type SetupUsedOk struct {
+	Project Project `json:"project"`
+	Prompt  string  `json:"prompt"`
+	Warning string  `json:"warning,omitempty"`
+}
+
+func (v SetupUsedOk) MarshalJSON() ([]byte, error) {
+	type plain SetupUsedOk
+	p := plain(v)
+	return json.Marshal(struct {
+		Key bool `json:"ok"`
+		plain
+	}{true, p})
+}
+
+type SetupUsedFailed struct {
+	Problem string `json:"problem"`
+}
+
+func (v SetupUsedFailed) MarshalJSON() ([]byte, error) {
+	type plain SetupUsedFailed
+	p := plain(v)
+	return json.Marshal(struct {
+		Key bool `json:"ok"`
+		plain
+	}{false, p})
 }
 
 type WorkflowDraft struct {

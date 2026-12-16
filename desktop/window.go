@@ -19,6 +19,7 @@ import (
 
 	"swcode/daemon/protocol"
 	"swcode/desktop/computers"
+	"swcode/desktop/links"
 )
 
 const (
@@ -88,7 +89,9 @@ type window struct {
 	folders appFolders
 	// The page, made the first time the window opens: an app started at logon may never need it.
 	webview *edge.Chromium
-	sender  *edge.ICoreWebView2
+	// making is set while the page is made: the window's messages go on meanwhile, and none makes it twice.
+	making bool
+	sender *edge.ICoreWebView2
 	// Minimized, the page cannot take the keyboard focus: it takes it once the window is restored.
 	minimized bool
 	daemon    *daemon
@@ -102,6 +105,8 @@ type window struct {
 	// moves the window.
 	tried  chan tried
 	chosen string
+	// The page of a link another start of the app handed over, until the window shows it.
+	asked string
 	// The computer the page shows: this one, or another paired with the app.
 	shown   string
 	tray    trayIcon
@@ -142,6 +147,8 @@ var handlers = map[uint32]func(w *window, hwnd, wParam, lParam uintptr) uintptr{
 	wmComputerAdded:   (*window).computerAdded,
 	wmComputerTried:   (*window).computerTried,
 	wmOpen:            (*window).openAsked,
+	wmCopyData:        (*window).linkHandedOver,
+	wmOpenLink:        (*window).linkAsked,
 }
 
 func windowProc(hwnd, message, wParam, lParam uintptr) uintptr {
@@ -170,8 +177,9 @@ func systemTheme() theme {
 }
 
 // openWindow makes the window and the app's icon, and follows every computer's sessions; the window opens where it
-// was last, on the computer it showed, unless the app starts in the notification area.
-func openWindow(d *daemon, first *daemonRun, folders appFolders, opened bool) error {
+// was last, on the computer it showed, unless the app starts in the notification area. With a link, it opens on the
+// link's page of this computer's swcode.
+func openWindow(d *daemon, first *daemonRun, folders appFolders, opened bool, link string) error {
 	look := systemTheme()
 	app = &window{
 		computers: computers.Load(filepath.Join(folders.data, computersFile)), current: first, daemon: d,
@@ -197,6 +205,10 @@ func openWindow(d *daemon, first *daemonRun, folders appFolders, opened bool) er
 	if !opened {
 		return nil
 	}
+	if route, known := links.RouteOf(link); known {
+		app.showComputer(protocol.ThisComputer, route)
+		return nil
+	}
 	return app.open()
 }
 
@@ -206,12 +218,26 @@ func (w *window) open() error {
 		w.bringUp()
 		return nil
 	}
+	return w.openAt("")
+}
+
+// openAt opens the window the first time, its page on an address; without one, on the computer the window shows.
+func (w *window) openAt(link string) error {
+	if w.making {
+		return nil
+	}
 	w.show()
+	w.making = true
 	webview, err := embedWebview(w.hwnd, w.folders.webview, w.look)
+	w.making = false
 	if err != nil {
 		return err
 	}
 	w.webview = webview
+	if link != "" {
+		webview.Navigate(link)
+		return nil
+	}
 	w.navigate(w.shown, "")
 	return nil
 }
@@ -302,7 +328,9 @@ func (w *window) showComputerNow(id, link string) {
 	w.display(id)
 	_ = w.computers.SetCurrent(id)
 	if w.webview == nil {
-		w.openOrSay()
+		if err := w.openAt(link); err != nil {
+			showError(err.Error())
+		}
 		return
 	}
 	w.bringUp()

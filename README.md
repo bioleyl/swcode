@@ -30,6 +30,7 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 - **Skills**: reusable instructions for recurring tasks, loaded from your home folder or the project, and run as `/<skill>`.
 - **MCP servers**: give a project [Model Context Protocol](https://modelcontextprotocol.io) servers in its Config tab and the agent of its sessions has their tools beside its own, asking before it calls one. A server's headers can carry a token, `${NAME}`: the password git keeps for an address in your `~/.git-credentials`, which swcode reads there each time, and which the project's sandboxed commands may use for that address too, so the agent pushes where you do.
 - **Headless runs**: `swcode run "<prompt>"` starts a session from the command line and waits for its turn, for scripts and CI; the session stays in the app.
+- **Setup links**: a server such as Sevens gives a link to one of its projects; paste it in New project → From a link, or press its button on Windows, and swcode clones the project, has git keep your token and connects the project's MCP server.
 - **Evals**: a dozen small tasks in `evals/`, scored on success, steps, tokens and time against your own llm-server, to judge a change of prompt, tool or model (`npm run eval`).
 - **Slash commands**: `/new` starts a session with the same settings, `/compact` summarizes the conversation now, `/peek` asks the agent something beside its work without entering the conversation, `/help` lists them all.
 - **Composer**: paste or drop pictures for models that see them, dictate your message with the microphone (your browser's speech recognition), and queue messages while a turn runs. What you were typing is still there when you come back to a page.
@@ -175,6 +176,26 @@ The agent of a Code session also has the tools of its project's [MCP](https://mo
 - an **address** (`https://…`, its headers as `Name: value` lines), reached over HTTP from the computer swcode runs on.
 
 They are kept with the project in `~/.swcode/projects.json` (the data folder is yours alone), never in the project's folder. A project's servers start when one of its sessions is opened or runs, and a turn waits up to 20 seconds for those still starting. The model calls a tool as `mcp_<server>_<tool>`; swcode asks before each call unless the session runs everything, and "for this session" allows every tool of that server. Tools only: resources, prompts and a server's own requests to the model are not used. Chats and subagents do not get these tools.
+
+### Setup links
+
+A setup link sets a project up in one go. It is an address of the project's server, `https://<server>/api/connect/<code>`, pasted in New project → From a link; the Windows app also opens `swcode://connect?link=<the link>`, which a web page's button can hold. swcode shows whose server it is and which project, and does nothing until you choose the folder and agree. It then:
+
+1. has git keep the token the server gives, in your `~/.git-credentials`, and look there for that server (`credential.<server>.helper store`), unless git signs in there as you already;
+2. clones the repository into the folder, or takes the clone that is there;
+3. gives the project the token's name and the MCP server, and puts the first message the server proposes in the composer, for you to send or not.
+
+Everything happens on the project's host. A link can only name paths on its own server: it starts no program, and adds no server that is one. `GET` on the link answers the setup, and can be asked again:
+
+```json
+{
+  "version": 1, "service": "Sevens", "project": "Shop", "description": "…", "folder": "SHOP",
+  "person": "Ada", "login": "ada", "git": "/git/SHOP.git", "tokenName": "AILAB_TOKEN",
+  "mcp": { "name": "sevens-shop", "path": "/mcp/SHOP" }, "prompt": "…", "connected": ""
+}
+```
+
+`POST <link>/token { machine }` gives `{ "secret": "…" }` once, git's password and the MCP server's bearer token; `POST <link>/done { machine }` says the project is set up, and `connected` then names the machine. A refusal is `{ "message": "…" }`, shown as it is.
 
 ### swcode-base
 

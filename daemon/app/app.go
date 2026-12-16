@@ -424,6 +424,7 @@ func (a *App) routes() http.Handler {
 	a.updateRoutes(mux)
 	a.tailnetRoutes(mux)
 	a.mcpRoutes(mux)
+	a.setupRoutes(mux)
 	a.pushRoutes(mux)
 	a.sandboxRoutes(mux)
 	a.architectureRoutes(mux)
