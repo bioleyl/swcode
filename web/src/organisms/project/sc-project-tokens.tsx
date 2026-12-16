@@ -14,7 +14,7 @@ const NONE = 'No token yet.';
 const REMOVED = 'Its servers no longer get it, and the sessions’ commands no longer see its login.';
 
 /**
- * A project's tokens, in its Config › MCP servers tab: each with whose login it is and the servers that name it, a
+ * A project's tokens, in its Config's MCP servers section: each with whose login it is and the servers that name it, a
  * button that changes it and one that removes it; under them, the button that adds one.
  */
 export class ScProjectTokens extends ScElement {

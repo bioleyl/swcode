@@ -16,8 +16,8 @@ const (
 	hereName   = "."
 )
 
-// isInside tells whether a path is the root or under it, in the host's path style.
-func isInside(paths hosts.Paths, root, path string) bool {
+// IsInside tells whether a path is the root or under it, in the host's path style.
+func IsInside(paths hosts.Paths, root, path string) bool {
 	fromRoot := paths.Rel(root, path)
 	return !paths.IsAbs(fromRoot) && fromRoot != parentName && !strings.HasPrefix(fromRoot, parentName+paths.Separator())
 }
@@ -25,7 +25,7 @@ func isInside(paths hosts.Paths, root, path string) bool {
 // rootOf is the root a path is in: the workspace, or the scratch folder.
 func rootOf(tc *Context, path string) string {
 	for _, root := range []string{tc.Workspace, tc.Scratch} {
-		if root != "" && isInside(tc.Host.Paths(), root, path) {
+		if root != "" && IsInside(tc.Host.Paths(), root, path) {
 			return root
 		}
 	}
@@ -42,7 +42,7 @@ func outsideProblem(tc *Context, input string) string {
 // WorkspacePath is a path as people and the model read it: from the workspace, or whole when it is elsewhere (the
 // scratch folder).
 func WorkspacePath(paths hosts.Paths, workspace, path string) string {
-	if !isInside(paths, workspace, path) {
+	if !IsInside(paths, workspace, path) {
 		return path
 	}
 	if relative := paths.Rel(workspace, path); relative != "" {
@@ -68,7 +68,7 @@ func resolveTarget(ctx context.Context, tc *Context, input string) (string, stri
 	if err != nil {
 		return "", err.Error()
 	}
-	if !isInside(paths, root, real) {
+	if !IsInside(paths, root, real) {
 		return "", fmt.Sprintf("%s leads outside %s through a link.", input, folder)
 	}
 	return path, ""
@@ -123,20 +123,28 @@ func changedSince(before, now hosts.FileInfo) bool {
 	return before.Kind != now.Kind || (before.Kind == hosts.KindFile && before.ModTimeMs != now.ModTimeMs)
 }
 
+// fileWrite is a file the agent writes as it checked it: what it holds, and the version it read.
+type fileWrite struct {
+	path    string
+	data    []byte
+	checked hosts.FileInfo
+	label   string
+}
+
 // saveFile writes a file the agent checked earlier, unless it changed in the meantime: a person may edit it while
 // the agent waits for approval. It returns the problem when it did not write.
-func saveFile(ctx context.Context, tc *Context, path string, data []byte, checked hosts.FileInfo, label string) string {
-	now, err := tc.Host.FileInfo(ctx, path)
+func saveFile(ctx context.Context, tc *Context, write fileWrite) string {
+	now, err := tc.Host.FileInfo(ctx, write.path)
 	if err != nil {
 		return err.Error()
 	}
-	if changedSince(checked, now) {
-		return label + " changed while the change waited for approval. Read it again."
+	if changedSince(write.checked, now) {
+		return write.label + " changed while the change waited for approval. Read it again."
 	}
-	if err := tc.Host.WriteFile(ctx, path, data); err != nil {
+	if err := tc.Host.WriteFile(ctx, write.path, write.data); err != nil {
 		return err.Error()
 	}
-	noteSeen(ctx, tc, path)
+	noteSeen(ctx, tc, write.path)
 	return ""
 }
 

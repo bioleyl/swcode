@@ -1,0 +1,48 @@
+:host {
+  display: block;
+}
+
+.frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-3);
+}
+
+.browsing,
+.selecting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jl-space-3);
+}
+
+.count {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-sm);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-6);
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-1);
+}
+
+h2 {
+  margin-bottom: var(--jl-space-2);
+  font-size: var(--jl-font-lg);
+  font-weight: 700;
+}
+
+[hidden] {
+  display: none;
+}

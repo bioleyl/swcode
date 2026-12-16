@@ -18,16 +18,16 @@ const REMOVED = 'Its tools leave the project’s sessions from their next turn.'
 const STARTING_POLL_MS = 1500;
 
 /**
- * A project's MCP servers, in its Config › MCP servers tab: each with where it stands, a button that changes it and
+ * A project's MCP servers, in its Config's MCP servers section: each with where it stands, a button that changes it and
  * one that removes it; under them, the buttons that add one and start them all again. It reads where they stand,
- * which starts them, while its tab is shown.
+ * which starts them, while its section is in view.
  */
 export class ScProjectMcp extends ScElement {
   static readonly selector = 'sc-project-mcp';
 
   readonly project = this.useChange<Project | undefined>(undefined, () => this.projectChanged());
 
-  /** Whether its tab is shown. */
+  /** Whether its section is in view. */
   readonly active = this.useChange(false, (active) => (active ? void this.load() : this.stopPolling()));
 
   // Where the servers stood when last asked, and the project asked about.

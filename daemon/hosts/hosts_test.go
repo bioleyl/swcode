@@ -3,6 +3,7 @@ package hosts
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -394,5 +395,43 @@ func TestTheGroupIdIsFoundAfterWhatTheTransportSaidFirst(t *testing.T) {
 	}
 	if said := output.Text(); said != "Warning: Permanently added 'marvin' to the list of known hosts.\nthe command's own\n" {
 		t.Fatalf("the output is %q", said)
+	}
+}
+
+func TestAHostReadsManyFilesAtOnceLeavingOutWhatIsMissingOrTooBig(t *testing.T) {
+	ctx := context.Background()
+	for name, host := range hostsUnderTest(t) {
+		t.Run(name, func(t *testing.T) {
+			folder := t.TempDir()
+			paths := []string{}
+			for index := range filesPerRead + 5 {
+				file := filepath.Join(folder, fmt.Sprintf("odd name '%d'.ts", index))
+				if err := os.WriteFile(file, []byte(fmt.Sprintf("export const n = %d;\n", index)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				paths = append(paths, file)
+			}
+			big := filepath.Join(folder, "big.ts")
+			if err := os.WriteFile(big, bytes.Repeat([]byte("x"), 200), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			missing := filepath.Join(folder, "gone.ts")
+			read := ReadFiles(ctx, host, append(paths, big, missing), 100)
+			if len(read) != len(paths) {
+				t.Fatalf("read %d files of %d", len(read), len(paths))
+			}
+			if got := string(read[paths[filesPerRead+2]]); got != fmt.Sprintf("export const n = %d;\n", filesPerRead+2) {
+				t.Fatalf("a file of the second batch reads %q", got)
+			}
+			if _, kept := read[big]; kept {
+				t.Fatal("a file over the limit was read")
+			}
+			// A shell host reads them in one go: its own read must work, not the one-by-one fallback.
+			if bulk, can := host.(FilesReader); can {
+				if all, err := bulk.ReadFiles(ctx, paths, 100); err != nil || len(all) != len(paths) {
+					t.Fatalf("the shell host's own read gave %d files: %v", len(all), err)
+				}
+			}
+		})
 	}
 }

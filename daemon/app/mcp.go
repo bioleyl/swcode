@@ -63,7 +63,9 @@ func (a *App) serverTools(ctx context.Context, folder string, host protocol.Host
 		return result.Text, result.IsError, err
 	}
 	for _, each := range a.servers.Tools(project.ID) {
-		offered = append(offered, tools.ServerTool(each.Server, each.Tool.Name, each.Tool.Description, each.Tool.InputSchema, call))
+		offered = append(offered, tools.ServerTool(each.Server, tools.ServerToolSpec{
+			Name: each.Tool.Name, Description: each.Tool.Description, Schema: each.Tool.InputSchema, Call: call,
+		}))
 	}
 	return offered
 }

@@ -9,6 +9,8 @@ jl-side-nav {
 
 .header {
   display: grid;
+  /* An auto column takes its widest child's whole width: a long computer name, on a phone's native select. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jl-space-3);
   padding: var(--jl-space-1) var(--jl-space-1) var(--jl-space-3);
 }

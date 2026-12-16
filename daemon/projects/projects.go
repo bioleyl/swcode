@@ -209,8 +209,8 @@ func merged(names, more []string) []string {
 }
 
 // Allow adds to what the sessions of a folder's project do without asking: nothing for a folder without a project.
-func (s *Service) Allow(folder string, host protocol.HostRef, programs, outside, servers []string) {
-	if len(programs)+len(outside)+len(servers) == 0 {
+func (s *Service) Allow(folder string, host protocol.HostRef, asked protocol.ProjectAllowed) {
+	if len(asked.Programs)+len(asked.Outside)+len(asked.Servers) == 0 {
 		return
 	}
 	s.mu.Lock()
@@ -226,7 +226,9 @@ func (s *Service) Allow(folder string, host protocol.HostRef, programs, outside,
 	if held := projects[index].Allowed; held != nil {
 		allowed = *held
 	}
-	allowed.Programs, allowed.Outside, allowed.Servers = merged(allowed.Programs, programs), merged(allowed.Outside, outside), merged(allowed.Servers, servers)
+	allowed.Programs = merged(allowed.Programs, asked.Programs)
+	allowed.Outside = merged(allowed.Outside, asked.Outside)
+	allowed.Servers = merged(allowed.Servers, asked.Servers)
 	projects[index].Allowed = &allowed
 	s.change(projects)
 }
@@ -303,6 +305,34 @@ func (s *Service) SetNotifications(projectID string, on bool) string {
 	}
 	projects := append([]protocol.Project{}, s.projects...)
 	projects[index].NotificationsOff = !on
+	s.change(projects)
+	return ""
+}
+
+// SetColor gives the project's mark a colour of the computers' own; an empty one gives back the one picked from its id.
+func (s *Service) SetColor(projectID string, color protocol.ComputerColor) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == projectID })
+	if index < 0 {
+		return unknownProject
+	}
+	projects := append([]protocol.Project{}, s.projects...)
+	projects[index].Color = color
+	s.change(projects)
+	return ""
+}
+
+// SetPinned keeps the project among the pinned ones at the top of the nav, however long it has been quiet, or not.
+func (s *Service) SetPinned(projectID string, pinned bool) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == projectID })
+	if index < 0 {
+		return unknownProject
+	}
+	projects := append([]protocol.Project{}, s.projects...)
+	projects[index].Pinned = pinned
 	s.change(projects)
 	return ""
 }

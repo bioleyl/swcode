@@ -22,6 +22,8 @@ export const TOOL_NAMES = [
   'image',
   // A chat's: it draws a picture and shows it in the chat, where the agent's image saves it in the workspace.
   'draw',
+  // A UI/UX proposal as one HTML page, which the session's Preview panel lists and shows.
+  'mockup',
   'output',
   'kill',
   // A shell in a terminal of its own in the app, which the person watches and types in.
@@ -33,6 +35,8 @@ export const TOOL_NAMES = [
   'notes',
   // Reads the project’s structure from its code and keeps it, with the decisions the person made of what could change.
   'architecture',
+  // Accepts one of the problems the architecture report found, with the reason, so it is not proposed again.
+  'acceptproblem',
   // Opens a todo on the project, and closes one of them: the project's Todo tab shows them.
   'todo',
   'closetodo',

@@ -50,7 +50,7 @@ func diffLines(before, after []string) []edit {
 			}
 			frontier[limit+diagonal] = x
 			if x >= n && y >= m {
-				return backtrack(trace, before, after, limit, depth)
+				return backtrack(diffTrace{rounds: trace, limit: limit, depth: depth}, before, after)
 			}
 		}
 	}
@@ -65,19 +65,26 @@ func furthest(frontier []int, limit, diagonal, depth int) int {
 	return frontier[limit+diagonal-1] + 1
 }
 
-func backtrack(trace [][]int, before, after []string, limit, depth int) []edit {
+// diffTrace is where Myers' search stopped: the frontier of every round, its width limit, and the round it ended in.
+type diffTrace struct {
+	rounds [][]int
+	limit  int
+	depth  int
+}
+
+func backtrack(search diffTrace, before, after []string) []edit {
 	edits := []edit{}
 	x, y := len(before), len(after)
-	for round := depth; round > 0; round-- {
-		frontier := trace[round]
+	for round := search.depth; round > 0; round-- {
+		frontier := search.rounds[round]
 		diagonal := x - y
 		previous := diagonal + 1
-		if diagonal == -round || (diagonal != round && frontier[limit+diagonal-1] < frontier[limit+diagonal+1]) {
+		if diagonal == -round || (diagonal != round && frontier[search.limit+diagonal-1] < frontier[search.limit+diagonal+1]) {
 			previous = diagonal + 1
 		} else {
 			previous = diagonal - 1
 		}
-		startX := frontier[limit+previous]
+		startX := frontier[search.limit+previous]
 		startY := startX - previous
 		for x > startX && y > startY {
 			x, y = x-1, y-1

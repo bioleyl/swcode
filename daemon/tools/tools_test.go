@@ -31,7 +31,7 @@ func setUp(t *testing.T) *fixture {
 	workspace := t.TempDir()
 	host := hosts.NewLocalHost(hosts.LocalOptions{Home: workspace, ScratchRoot: filepath.Join(workspace, ".scratch")})
 	t.Cleanup(host.Close)
-	return &fixture{t: t, tc: &Context{CallID: "call-1", Host: host, ReadFiles: NewReadFiles(), Workspace: workspace}, workspace: workspace}
+	return &fixture{t: t, tc: &Context{ArchitectureFolder: t.TempDir(), CallID: "call-1", Host: host, ReadFiles: NewReadFiles(), Workspace: workspace}, workspace: workspace}
 }
 
 func (f *fixture) put(path, text string) {
@@ -127,6 +127,19 @@ func TestWriteCreatesAFileAndItsFoldersButNeverReplacesAFileItDidNotRead(t *test
 	}
 	f.put("a.txt", "keep me")
 	f.refused("write", `{"content":"gone","path":"a.txt"}`, `Read a.txt`)
+}
+
+func TestMockupDrawsAProposalInItsFolderAndDrawsItAgain(t *testing.T) {
+	f := setUp(t)
+	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hi</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the side panel shows it under Mockup.")
+	if f.read("mockups/dashboard.html") != "<h1>Hi</h1>" {
+		t.Fatal("not written")
+	}
+	f.outputs("mockup", `{"name":"dashboard","html":"<h1>Hello</h1>"}`, "Drew the proposal dashboard (1 line) at mockups/dashboard.html: the side panel shows it under Mockup.")
+	if f.read("mockups/dashboard.html") != "<h1>Hello</h1>" {
+		t.Fatal("not drawn again")
+	}
+	f.refused("mockup", `{"name":"../escape","html":"x"}`, `does not fit`)
 }
 
 func TestBashRunsInTheWorkspaceAndReportsAFailingExitCode(t *testing.T) {

@@ -40,9 +40,16 @@ const PAGE_OVERFLOW = 'document.documentElement.scrollWidth - window.innerWidth'
 /** How much wider than the screen the page is: nothing should ever scroll sideways. */
 export const overflow = (page: Page) => page.evaluate(PAGE_OVERFLOW);
 
-/** An item of the navigation down the side, by its label. */
+/**
+ * An item of the navigation down the side, by its label: a project, a session under it, a link of the nav's own. The
+ * Now section's rows, which repeat a session and name its project, are `nowItem`'s.
+ */
 export const navItem = (page: Page, label: string) =>
-  page.locator('sc-nav jl-side-nav').getByText(label, { exact: true });
+  page.locator('sc-nav jl-side-nav .item:not([data-id^="now:"])').getByText(label, { exact: true });
+
+/** A session's row in the navigation's Now section, by its title. */
+export const nowItem = (page: Page, title: string) =>
+  page.locator('sc-nav jl-side-nav .item[data-id^="now:"]').filter({ hasText: title });
 
 /** The settings' cog, at the foot of the navigation. */
 export const settingsLink = (page: Page) => page.locator('sc-nav .settings');
@@ -79,9 +86,9 @@ export const navIconFill = (page: Page, id: string) =>
 export const projectTab = (page: Page, label: string) =>
   page.locator('project-page jl-tabs').getByRole('tab', { exact: true, name: label });
 
-/** A tab of the project's Config, by its label: Defaults, Permissions or Schedules. */
-export const configTab = (page: Page, label: string) =>
-  page.locator('project-page .config-tabs').getByRole('tab', { exact: true, name: label });
+/** A section of the project's Config, by its label in the outline: New sessions, Trust and sandbox, Schedules… */
+export const configSection = (page: Page, label: string) =>
+  page.locator('project-page jl-outline.outline').getByText(label, { exact: true });
 
 /** A tab of a phone's bar under the page, by its label. */
 export const tab = (page: Page, label: string) => page.locator('jl-tab-bar').getByText(label, { exact: true });
@@ -102,14 +109,24 @@ export const settle = async (page: Page) => {
 };
 
 /**
- * Opens one part of the side panel, each of which sits under its own heading that opens and closes. A part already
- * open is left alone, so a test may call it before every press on what is inside.
+ * Opens one drawer of the side panel: opens the panel when it is closed (it is while nothing is live), then opens the
+ * drawer if it is not, and scrolls it into view. One is open at a time.
  */
-export const openPanelPart = async (page: Page, part: string): Promise<void> => {
-  const section = page.locator(`session-page sc-side-panel jl-accordion-item.${part}`);
-  if ((await section.getAttribute('open')) === null) {
-    await section.locator('summary').click();
+export const openPanelPart = async (
+  page: Page,
+  part: 'activity' | 'terminals' | 'pins' | 'mockup' | 'health'
+): Promise<void> => {
+  const panel = page.locator('session-page sc-side-panel');
+  if (!(await panel.isVisible())) {
+    await page.locator('session-page .panel-toggle').click();
+    await settle(page);
   }
+  const item = panel.locator(`jl-accordion-item[data-part="${part}"]`);
+  if (!(await item.locator('.body').isVisible())) {
+    await item.locator('summary').click();
+    await settle(page);
+  }
+  await item.scrollIntoViewIfNeeded();
   await settle(page);
 };
 

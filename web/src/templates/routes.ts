@@ -13,6 +13,7 @@ import { WorkflowsPage } from '../pages/workflows-page';
 export const ROUTES = defineRoutes({
   session: { page: SessionPage, path: '/sessions/:id' },
   sessions: { page: SessionsPage, path: '/sessions' },
+  projectSection: { page: ProjectPage, path: '/projects/:id/:tab/:section' },
   projectTab: { page: ProjectPage, path: '/projects/:id/:tab' },
   project: { page: ProjectPage, path: '/projects/:id' },
   // The same page as home: the form for a new session.

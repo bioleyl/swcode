@@ -13,6 +13,11 @@ const MANIFEST_AND_ICONS = `(async () => {
   }));
   return JSON.stringify({ display: manifest.display, icons, start: manifest.start_url });
 })()`;
+// Long enough for both turns to be still working while the sheet is opened and the bar swiped.
+const SHEET_TURN_MS = 12_000;
+// Where a swipe runs along the phone's top bar: between the brand and the chip, where nothing else takes the press.
+const SWIPE = { from: 250, to: 160 };
+
 const WORKER_READY = 'navigator.serviceWorker.ready.then(() => true)';
 const WORKER_CONTROLS = 'navigator.serviceWorker.controller !== null';
 const PAGE_KEPT = "caches.match('/').then((kept) => kept !== undefined)";
@@ -106,6 +111,50 @@ describe('on a phone', () => {
     // The topic has its own address, which opens on it.
     await page.reload();
     await page.locator('sc-computers').getByText('Add to Home Screen', { exact: false }).waitFor();
+  });
+});
+
+describe('the switch sheet', () => {
+  it('lists what goes on now from the top bar, opens one, and a swipe along the bar steps to the other', async () => {
+    const rig = await start({
+      replies: [
+        { delayMs: SHEET_TURN_MS, text: 'First done.' },
+        { delayMs: SHEET_TURN_MS, text: 'Second done.' },
+      ],
+    });
+    const page = await rig.browser.newPage({ viewport: PHONE });
+    await page.goto(rig.link);
+    await page.locator('home-page textarea').fill('First task');
+    await page.locator('home-page textarea').press('Enter');
+    await page.locator('session-page sc-conversation').getByText('First task').waitFor();
+    const first = new URL(page.url()).hash;
+    await tab(page, 'New').click();
+    await settle(page);
+    await page.locator('home-page textarea').fill('Second task');
+    await page.locator('home-page textarea').press('Enter');
+    await page.locator('session-page sc-conversation').getByText('Second task').waitFor();
+    const second = new URL(page.url()).hash;
+    expect(second).not.toBe(first);
+
+    const chip = page.locator('sc-now-sheet .chip');
+    await expect.poll(() => chip.locator('.text').textContent()).toBe('2 live');
+    await chip.click();
+    await settle(page);
+    const rows = page.locator('sc-now-sheet .row');
+    await expect.poll(() => rows.count()).toBe(2);
+    await rows.filter({ hasText: 'First task' }).click();
+    await settle(page);
+    expect(new URL(page.url()).hash).toBe(first);
+    await expect.poll(() => page.locator('sc-now-sheet jl-drawer').getAttribute('open')).toBeNull();
+
+    const bar = await page.locator('sc-app-shell .top-bar').boundingBox();
+    const y = (bar?.y ?? 0) + (bar?.height ?? 0) / 2;
+    await page.mouse.move(SWIPE.from, y);
+    await page.mouse.down();
+    await page.mouse.move(SWIPE.to, y, { steps: 5 });
+    await page.mouse.up();
+    await settle(page);
+    await expect.poll(() => new URL(page.url()).hash).toBe(second);
   });
 });
 

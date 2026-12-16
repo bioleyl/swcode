@@ -1,0 +1,164 @@
+/*
+ * What every page's shadow root starts from: the layout of its sections and the type of its headings. The pieces
+ * inside are jlib's components and the site's own (src/components).
+ */
+:host {
+  display: block;
+  --site-content-width: 72rem;
+  --site-gutter: clamp(1.25rem, 4vw, 2.5rem);
+  --site-section-space: clamp(4rem, 9vw, 7rem);
+  --site-text-h1: clamp(2.375rem, 1.6rem + 3.6vw, 4rem);
+  --site-text-h2: clamp(1.75rem, 1.35rem + 1.6vw, 2.5rem);
+  --site-text-lead: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--jl-text);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--site-text-h1);
+  letter-spacing: -0.035em;
+}
+
+h2 {
+  font-size: var(--site-text-h2);
+}
+
+h3 {
+  font-size: var(--jl-font-lg);
+  letter-spacing: -0.01em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--jl-accent);
+  text-underline-offset: 0.2em;
+}
+
+code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--jl-radius-xs);
+  background: var(--jl-surface-2);
+  font-family: var(--jl-font-mono);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--jl-focus-ring);
+  outline-offset: 3px;
+  border-radius: var(--jl-radius-xs);
+}
+
+.container {
+  width: min(100% - 2 * var(--site-gutter), var(--site-content-width));
+  margin-inline: auto;
+}
+
+.section {
+  padding-block: var(--site-section-space);
+}
+
+.section.alt {
+  border-block: 1px solid var(--jl-line-soft);
+  background: var(--jl-surface-2);
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jl-space-2);
+  color: var(--jl-accent);
+  font-size: var(--jl-font-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lead {
+  max-width: 44rem;
+  color: var(--jl-muted);
+  font-size: var(--site-text-lead);
+  line-height: 1.55;
+}
+
+.heading {
+  display: grid;
+  gap: var(--jl-space-4);
+  max-width: 46rem;
+  margin-bottom: clamp(2rem, 5vw, 3.5rem);
+}
+
+.heading.center {
+  justify-items: center;
+  margin-inline: auto;
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jl-space-3);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--jl-space-4);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: clamp(2.5rem, 6vw, 5rem);
+  align-items: center;
+}
+
+.checks {
+  display: grid;
+  gap: var(--jl-space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--jl-space-3);
+  align-items: start;
+}
+
+.checks jl-icon {
+  margin-top: 0.2em;
+  color: var(--jl-accent);
+}
+
+[hidden] {
+  display: none;
+}

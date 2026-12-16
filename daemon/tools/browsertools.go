@@ -78,24 +78,32 @@ func browserAction(action, url string, approval bool) permissions.Subject {
 	}
 }
 
+// controlFilter names the control a click or a typed text acts on: a ref or selector, or the text (or label) and
+// role of the first control the page shows that matches.
+type controlFilter struct {
+	target string
+	text   string
+	role   string
+}
+
 // locate finds the control a click or a typed text acts on: the ref or selector it was given, or the first control
 // the page shows whose text or role matches. It answers the target to act on, and what it is.
-func locate(ctx context.Context, page BrowserPage, target, query, role string) (string, browser.Target, string) {
-	asked := target != "" && (query != "" || role != "")
+func locate(ctx context.Context, page BrowserPage, filter controlFilter) (string, browser.Target, string) {
+	asked := filter.target != "" && (filter.text != "" || filter.role != "")
 	if asked {
 		return "", browser.Target{}, "Give either target, or text/label with role, not both."
 	}
-	if target == "" && query == "" && role == "" {
+	if filter.target == "" && filter.text == "" && filter.role == "" {
 		return "", browser.Target{}, "Give a ref from browser_snapshot, or text/label, or role."
 	}
-	resolved := target
+	resolved := filter.target
 	if resolved == "" {
-		snapshot, err := page.Snapshot(ctx, query, role)
+		snapshot, err := page.Snapshot(ctx, filter.text, filter.role)
 		if err != nil {
 			return "", browser.Target{}, err.Error()
 		}
 		if len(snapshot.Items) == 0 {
-			return "", browser.Target{}, fmt.Sprintf("No control %s. Run browser_snapshot without a filter to see the page.", snapshotFilter(browserSnapshotInput{Query: query, Role: role}))
+			return "", browser.Target{}, fmt.Sprintf("No control %s. Run browser_snapshot without a filter to see the page.", snapshotFilter(browserSnapshotInput{Query: filter.text, Role: filter.role}))
 		}
 		resolved = snapshot.Items[0].Ref
 	}
@@ -236,7 +244,7 @@ var browserClickTool = Define(Spec[browserClickInput]{
 		if tc.Browser == nil {
 			return Refuse(noBrowser)
 		}
-		target, found, problem := locate(ctx, tc.Browser, input.Target, input.Text, input.Role)
+		target, found, problem := locate(ctx, tc.Browser, controlFilter{target: input.Target, text: input.Text, role: input.Role})
 		if problem != "" {
 			return Refuse(problem)
 		}
@@ -305,7 +313,7 @@ var browserTypeTool = Define(Spec[browserTypeInput]{
 		if tc.Browser == nil {
 			return Refuse(noBrowser)
 		}
-		target, found, problem := locate(ctx, tc.Browser, input.Target, input.Label, input.Role)
+		target, found, problem := locate(ctx, tc.Browser, controlFilter{target: input.Target, text: input.Label, role: input.Role})
 		if problem != "" {
 			return Refuse(problem)
 		}

@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { startFakeMcp } from './fake-mcp.js';
-import { configTab, DESKTOP, navItem, projectTab, settle, start, stopRigs } from './support.js';
+import { configSection, DESKTOP, navItem, projectTab, settle, start, stopRigs } from './support.js';
 
 import type { Page } from 'playwright-core';
 import type { E2eRig } from './types/e2e.types.js';
@@ -22,7 +22,7 @@ const fakeServer = async (): Promise<FakeMcp> => {
   return server;
 };
 
-/** A first session makes the rig's project; its Config › MCP servers tab is then opened. */
+/** A first session makes the rig's project; its Config’s MCP servers section is then opened. */
 const openServers = async (page: Page, rig: E2eRig): Promise<void> => {
   await page.goto(rig.link);
   await page.locator('home-page textarea').fill('Hi');
@@ -32,7 +32,7 @@ const openServers = async (page: Page, rig: E2eRig): Promise<void> => {
   await settle(page);
   await projectTab(page, 'Config').click();
   await settle(page);
-  await configTab(page, 'MCP servers').click();
+  await configSection(page, 'MCP servers').click();
   await settle(page);
 };
 

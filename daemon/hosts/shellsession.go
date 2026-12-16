@@ -22,15 +22,22 @@ const (
 )
 
 // shellProcess is one bash kept open there, what it printed so far, and whether it ended.
+// endLookBack is how far back into what was already searched the end of an answer is looked for: its line, which
+// may have come split across two chunks, is a marker and a status, well under this.
+const endLookBack = 256
+
 type shellProcess struct {
 	stdin  io.WriteCloser
 	stop   func()
 	mu     sync.Mutex
 	output []byte
-	said   string
-	notify chan struct{}
-	done   chan struct{}
-	reason string
+	// searched is how much of the output was looked through for the end of an answer: a big answer (a scan's files)
+	// comes in many chunks, and looking through all of it again at each was quadratic.
+	searched int
+	said     string
+	notify   chan struct{}
+	done     chan struct{}
+	reason   string
 }
 
 func (p *shellProcess) Write(data []byte) (int, error) {
@@ -59,10 +66,16 @@ func (s stderr) Write(data []byte) (int, error) {
 func (p *shellProcess) answer(start string, end *regexp.Regexp) (string, string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	found := end.FindSubmatchIndex(p.output)
+	from := max(0, p.searched-endLookBack)
+	found := end.FindSubmatchIndex(p.output[from:])
 	if found == nil {
+		p.searched = len(p.output)
 		return "", "", false
 	}
+	for index := range found {
+		found[index] += from
+	}
+	p.searched = 0
 	text := string(p.output[:found[0]])
 	status := string(p.output[found[2]:found[3]])
 	p.output = append([]byte(nil), p.output[found[1]:]...)

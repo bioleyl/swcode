@@ -4,7 +4,17 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { startFakeLab } from './fake-lab.js';
-import { configTab, DESKTOP, navItem, overflow, PHONE, projectTab, settle, start, stopRigs } from './support.js';
+import {
+  configSection,
+  DESKTOP,
+  navItem,
+  overflow,
+  PHONE,
+  projectTab,
+  settle,
+  start,
+  stopRigs,
+} from './support.js';
 
 import type { FakeLab } from './types/fake-lab.types.js';
 
@@ -64,7 +74,7 @@ describe('a setup link', () => {
     await settle(page);
     await projectTab(page, 'Config').click();
     await settle(page);
-    await configTab(page, 'MCP servers').click();
+    await configSection(page, 'MCP servers').click();
     await settle(page);
     const servers = page.locator('sc-project-mcp');
     await servers.locator('.server .heading').getByText('lab-shop', { exact: true }).waitFor();

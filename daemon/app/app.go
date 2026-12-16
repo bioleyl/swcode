@@ -49,6 +49,8 @@ const (
 	checkpointsFolder = "checkpoints"
 	// imagesFolder is the pictures the agents made, as the app shows them: a folder per session.
 	imagesFolder = "images"
+	// architectureFolder is where the projects' structures are kept, one file each, in the data folder.
+	architectureFolder = "architecture"
 	// browserFolder is each session's browser profile, removed with its browser.
 	browserFolder = "browser"
 	// helpersFolder is the programs the daemon's commands run: the password prompt sudo -A and ssh ask with.
@@ -127,9 +129,11 @@ type App struct {
 	options      Options
 	workspace    string
 	imagesFolder string
-	http         *http.Client
-	hosts        *hosts.Registry
-	pairing      *pairing.Pairing
+	// architectureFolder is where the projects' structures are kept.
+	architectureFolder string
+	http               *http.Client
+	hosts              *hosts.Registry
+	pairing            *pairing.Pairing
 	// deviceSockets is the sockets each paired phone has open, ended with it when it is forgotten.
 	deviceSockets *deviceSockets
 	tailnet       tailnetAddress
@@ -248,7 +252,7 @@ func New(settings config.Config, options Options) (*App, error) {
 		Models: modelService, config: settings, hosts: registry, http: options.HTTP,
 		SwcodeBase:   swcodebase.NewService(registry, logger),
 		Terminals:    terminalService,
-		imagesFolder: filepath.Join(settings.DataDir, imagesFolder), logger: logger, options: options, workspace: workspace,
+		imagesFolder: filepath.Join(settings.DataDir, imagesFolder), architectureFolder: filepath.Join(settings.DataDir, architectureFolder), logger: logger, options: options, workspace: workspace,
 		pairing:       pairing.New(filepath.Join(settings.DataDir, devicesFile), options.Now, options.NewID),
 		deviceSockets: newDeviceSockets(),
 	}
@@ -279,7 +283,7 @@ func New(settings config.Config, options Options) (*App, error) {
 	pages := web.PublicClient()
 	service = sessions.NewService(sessions.Deps{
 		Browser: found, Browsers: browsers, HTTP: options.HTTP, Hosts: registry, ImageURL: settings.ImageURL,
-		ImagesFolder: app.imagesFolder, LogError: logError, MaxSteps: maxSteps, MaxSubagentSteps: settings.SubagentMaxSteps,
+		ImagesFolder: app.imagesFolder, ArchitectureFolder: app.architectureFolder, LogError: logError, MaxSteps: maxSteps, MaxSubagentSteps: settings.SubagentMaxSteps,
 		Model: servers, Models: modelService, NewID: options.NewID, Now: options.Now,
 		OnWorkspace: func(path string, host protocol.HostRef) { app.Projects.Ensure(path, host) },
 		Pages:       pages,
@@ -298,7 +302,7 @@ func New(settings config.Config, options Options) (*App, error) {
 			return permissions.Allowed{Outside: project.Allowed.Outside, Programs: project.Allowed.Programs, Servers: project.Allowed.Servers}
 		},
 		AllowInProject: func(path string, host protocol.HostRef, allowed permissions.Allowed) {
-			app.Projects.Allow(path, host, allowed.Programs, allowed.Outside, allowed.Servers)
+			app.Projects.Allow(path, host, protocol.ProjectAllowed{Programs: allowed.Programs, Outside: allowed.Outside, Servers: allowed.Servers})
 		},
 		Untrusted: func(path string, host protocol.HostRef) bool {
 			project, _ := app.Projects.Find(path, host)
@@ -317,8 +321,9 @@ func New(settings config.Config, options Options) (*App, error) {
 			project, _ := app.Projects.Find(path, host)
 			return project.ArchitectureOff
 		},
-		SandboxHidden: []string{realFolder(settings.DataDir)},
-		Skills:        catalog.New(logError), SkillsOff: func(path string, host protocol.HostRef) []string {
+		ArchitectureSaved: app.architectureSaved,
+		SandboxHidden:     []string{realFolder(settings.DataDir)},
+		Skills:            catalog.New(logError), SkillsOff: func(path string, host protocol.HostRef) []string {
 			project, _ := app.Projects.Find(path, host)
 			return project.SkillsOff
 		},
@@ -415,6 +420,7 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.statusRoutes(mux)
 	a.imageRoutes(mux)
+	a.mockupRoutes(mux)
 	a.pairingRoutes(mux)
 	a.settingsRoutes(mux)
 	a.modelRoutes(mux)

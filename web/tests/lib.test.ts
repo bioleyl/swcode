@@ -555,14 +555,12 @@ describe('speedLine', () => {
   it('says how fast the reply was written and how much of the prompt was kept', () => {
     expect(
       speedLine({ cachedTokens: 1100, completionTokens: 40, predictedMs: 1000, promptMs: 250, promptTokens: 1200 })
-    ).toBe('40 tokens/s · 92% of the prompt from the cache');
+    ).toBe('40 tokens/s · 92% cached');
   });
 
   it('says only what llm-server said', () => {
     expect(speedLine({ completionTokens: 40, promptTokens: 1200 })).toBe('');
-    expect(speedLine({ cachedTokens: 0, completionTokens: 40, promptTokens: 1200 })).toBe(
-      '0% of the prompt from the cache'
-    );
+    expect(speedLine({ cachedTokens: 0, completionTokens: 40, promptTokens: 1200 })).toBe('0% cached');
     expect(speedLine({ completionTokens: 90, predictedMs: 3000, promptTokens: 1200 })).toBe('30 tokens/s');
     expect(speedLine(undefined)).toBe('');
   });

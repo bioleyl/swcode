@@ -17,7 +17,7 @@ func said(_ context.Context, server, tool string, _ map[string]any) (string, boo
 
 func TestABoxFindsAServersToolByTheNameTheModelCallsIt(t *testing.T) {
 	schema := map[string]any{"type": "object"}
-	box := Main.With([]Tool{ServerTool("my files", "read.file", "Reads a file.", schema, said)})
+	box := Main.With([]Tool{ServerTool("my files", ServerToolSpec{Name: "read.file", Description: "Reads a file.", Schema: schema, Call: said})})
 	definitions := box.Definitions()
 	added := definitions[len(definitions)-1]
 	if added.Name != "mcp_my_files_read_file" || added.Parameters["type"] != "object" || !strings.Contains(added.Description, "MCP server my files") {
@@ -49,7 +49,7 @@ func TestAServersToolNameIsNoLongerThanAModelTakes(t *testing.T) {
 }
 
 func TestAServersToolIsAskedAboutByItsServerAndGivesWhatTheServerSaid(t *testing.T) {
-	tool := ServerTool("files", "list", "Lists.", nil, said)
+	tool := ServerTool("files", ServerToolSpec{Name: "list", Description: "Lists.", Call: said})
 	ready := tool.Prepare(context.Background(), map[string]any{"path": "."}, &Context{})
 	if !ready.OK || ready.Call.Subject != (permissions.Subject{Access: permissions.AccessServer, Server: "files"}) {
 		t.Fatalf("prepared %+v", ready)
@@ -66,22 +66,22 @@ func TestAServersToolIsAskedAboutByItsServerAndGivesWhatTheServerSaid(t *testing
 }
 
 func TestAServersToolThatFailsOrCannotBeCalledSaysSo(t *testing.T) {
-	failing := ServerTool("files", "list", "Lists.", nil, func(context.Context, string, string, map[string]any) (string, bool, error) {
+	failing := ServerTool("files", ServerToolSpec{Name: "list", Description: "Lists.", Call: func(context.Context, string, string, map[string]any) (string, bool, error) {
 		return "No such folder.", true, nil
-	})
+	}})
 	if outcome := failing.Prepare(context.Background(), map[string]any{}, &Context{}).Call.Run(context.Background()); outcome.OK || outcome.Output != "No such folder." {
 		t.Fatalf("a tool that failed: %+v", outcome)
 	}
-	gone := ServerTool("files", "list", "Lists.", nil, func(context.Context, string, string, map[string]any) (string, bool, error) {
+	gone := ServerTool("files", ServerToolSpec{Name: "list", Description: "Lists.", Call: func(context.Context, string, string, map[string]any) (string, bool, error) {
 		return "", false, errors.New("the server stopped")
-	})
+	}})
 	outcome := gone.Prepare(context.Background(), map[string]any{}, &Context{}).Call.Run(context.Background())
 	if outcome.OK || !strings.Contains(outcome.Output, "the server stopped") {
 		t.Fatalf("a server that is gone: %+v", outcome)
 	}
-	long := ServerTool("files", "read", "Reads.", nil, func(context.Context, string, string, map[string]any) (string, bool, error) {
+	long := ServerTool("files", ServerToolSpec{Name: "read", Description: "Reads.", Call: func(context.Context, string, string, map[string]any) (string, bool, error) {
 		return strings.Repeat("x", maxServerOutput*2), false, nil
-	})
+	}})
 	if outcome := long.Prepare(context.Background(), map[string]any{}, &Context{}).Call.Run(context.Background()); len(outcome.Output) > maxServerOutput+100 {
 		t.Fatalf("%d characters reached the model", len(outcome.Output))
 	}

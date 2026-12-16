@@ -4,6 +4,13 @@ import type { ToolName } from '../../../../shared/protocol/session.schema';
 import type { ToolLabel } from '../../types/labels.types';
 
 const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
+  acceptproblem: {
+    doing: 'Accepting',
+    icon: 'check',
+    name: 'Accept problem',
+    question: 'Accept this problem?',
+    writing: 'Accepting a problem',
+  },
   agent: {
     doing: 'Running an agent:',
     icon: 'bot',
@@ -12,11 +19,11 @@ const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
     writing: 'Briefing an agent',
   },
   architecture: {
-    doing: 'Mapping',
-    icon: 'network',
-    name: 'Architecture',
-    question: 'Read the project’s structure?',
-    writing: 'Reading the structure',
+    doing: 'Checking',
+    icon: 'heart-pulse',
+    name: 'Code health',
+    question: 'Check the code’s health?',
+    writing: 'Checking the code',
   },
   bash: {
     doing: 'Running',
@@ -129,6 +136,13 @@ const TOOL_LABELS: Readonly<Record<ToolName, ToolLabel>> = {
     name: 'MCP',
     question: 'Call this tool of an MCP server?',
     writing: 'Calling an MCP server',
+  },
+  mockup: {
+    doing: 'Drawing a proposal',
+    icon: 'image',
+    name: 'Mockup',
+    question: 'Draw this proposal?',
+    writing: 'Drawing a proposal',
   },
   notes: {
     doing: 'Noting',
@@ -287,6 +301,7 @@ const terminalGrant = (summary: string, outside: boolean): Grant | undefined => 
 
 // What an answer for more than this call covers, as the daemon grants it (`GrantForSession`, `AllowedBy`).
 const GRANTS: Readonly<Record<ToolName, (summary: string, outside: boolean) => Grant | undefined>> = {
+  acceptproblem: never,
   agent: never,
   architecture: never,
   bash: programsGrant,
@@ -305,6 +320,7 @@ const GRANTS: Readonly<Record<ToolName, (summary: string, outside: boolean) => G
   image: edits,
   kill: never,
   mcp: serverGrant,
+  mockup: edits,
   notes: edits,
   output: never,
   plan: never,

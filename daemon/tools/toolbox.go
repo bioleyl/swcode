@@ -9,9 +9,10 @@ import (
 
 // all is every tool, by name: a new tool name does not get offered until it is here.
 var all = map[protocol.ToolName]Tool{
-	protocol.ToolNameAgent: agentTool, protocol.ToolNameArchitecture: architectureTool, protocol.ToolNameBash: bashTool, protocol.ToolNameDraw: drawTool, protocol.ToolNameEdit: editTool,
+	protocol.ToolNameAcceptproblem: acceptProblemTool, protocol.ToolNameAgent: agentTool, protocol.ToolNameArchitecture: architectureTool, protocol.ToolNameBash: bashTool, protocol.ToolNameDraw: drawTool, protocol.ToolNameEdit: editTool,
 	protocol.ToolNameGlob: globTool, protocol.ToolNameGrep: grepTool, protocol.ToolNameImage: imageTool,
 	protocol.ToolNameKill: killTool, protocol.ToolNameNotes: notesTool, protocol.ToolNameOutput: outputTool, protocol.ToolNamePlan: planTool,
+	protocol.ToolNameMockup:   mockupTool,
 	protocol.ToolNameQuestion: questionTool, protocol.ToolNameRead: readTool,
 	protocol.ToolNameScreenshot: screenshotTool, protocol.ToolNameSkill: skillTool, protocol.ToolNameTerminal: terminalTool,
 	protocol.ToolNameReadterminal: terminalOutputTool, protocol.ToolNameTodo: todoTool, protocol.ToolNameClosetodo: closeTodoTool,

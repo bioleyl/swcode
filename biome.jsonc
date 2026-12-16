@@ -49,6 +49,8 @@
       "shared/**/*.ts",
       "e2e/**/*.ts",
       "web/**/*.{ts,tsx,css}",
+      "site/*.ts",
+      "site/{src,scripts}/**/*.{ts,tsx,css}",
       "!**/node_modules",
       "!dist",
       "!data",

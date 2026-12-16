@@ -155,7 +155,8 @@ const eventsIn = (dataDir: string): SessionEvent[] => {
  * replies, and a headless Chromium: SWCODE_CHROMIUM names its executable, else Playwright's own is used.
  */
 export async function startRig(options: E2eOptions): Promise<E2eRig> {
-  const workspace = mkdtempSync(join(tmpdir(), 'swcode-e2e-workspace-'));
+  const workspace = options.workspace ?? mkdtempSync(join(tmpdir(), 'swcode-e2e-workspace-'));
+  mkdirSync(workspace, { recursive: true });
   const dataDir = mkdtempSync(join(tmpdir(), 'swcode-e2e-data-'));
   // A home of its own, where the person's skills are (~/.agents/skills): theirs stay out.
   const home = mkdtempSync(join(tmpdir(), 'swcode-e2e-home-'));

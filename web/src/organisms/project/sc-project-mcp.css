@@ -4,6 +4,8 @@
 }
 
 .rows {
+  /* An address is one long word: on a phone it breaks where it must, rather than run under the buttons. */
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--jl-space-1);

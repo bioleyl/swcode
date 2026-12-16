@@ -81,6 +81,23 @@ func TestTheScriptSaysWhereARepositoryStands(t *testing.T) {
 	if state := stateOf(workspace); !reflect.DeepEqual(state, GitState{Repository: true, Branch: "main", Changed: 1, Follows: true, Ahead: 1}) {
 		t.Fatalf("one commit ahead, one file new: %+v", state)
 	}
+	// A new folder counts each of its files, as the review lists them; a repository inside counts for nothing.
+	if err := os.MkdirAll(filepath.Join(workspace, "new"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write("new/c.txt", "c\n")
+	write("new/d.txt", "d\n")
+	write("new/e.txt", "e\n")
+	git(workspace, "init", "-q", filepath.Join(workspace, "inner"))
+	if state := stateOf(workspace); state.Changed != 4 {
+		t.Fatalf("a new folder of three files: %+v", state)
+	}
+	if err := os.RemoveAll(filepath.Join(workspace, "new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(workspace, "inner")); err != nil {
+		t.Fatal(err)
+	}
 	git(workspace, "checkout", "-q", "--detach", "HEAD~1")
 	if state := stateOf(workspace); !state.Detached || state.Branch == "" || state.Follows {
 		t.Fatalf("on no branch: %+v", state)

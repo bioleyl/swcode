@@ -36,9 +36,9 @@ section {
   gap: var(--jl-space-4);
 }
 
-h2 {
-  font-size: var(--jl-font-lg);
-  font-weight: 700;
+/* A number of a few digits does not need the form's whole width. */
+jl-input.short {
+  max-width: 160px;
 }
 
 [hidden] {

@@ -9,8 +9,7 @@ import styles from './sc-project-allowed.css?inline';
 import type { Project } from '../../../../shared/protocol/project.schema';
 import type { AllowedRow } from '../../types/project-allowed.types';
 
-const NOTE =
-  'What every session of this project does without asking, whatever its mode. A rule is added when you answer a request with “Always allow … in this project”.';
+const NOTE = 'What its sessions do without asking. Added when you answer “Always allow … in this project”.';
 const NONE = 'Nothing yet.';
 
 /**

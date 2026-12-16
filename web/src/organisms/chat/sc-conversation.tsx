@@ -7,6 +7,7 @@ import { activityLine } from '../../lib/activity';
 import { keepingEnd } from '../../lib/follow-end';
 import { folderName } from '../../lib/format';
 import { atTop, fillsWindow, scrollAfterOlder } from '../../lib/history-window';
+import { problemText } from '../../lib/view/problem-text';
 import { ScMessage } from '../../molecules/sc-message';
 import { ScPassword } from '../../molecules/sc-password';
 import { ScPermission } from '../../molecules/sc-permission';
@@ -101,9 +102,7 @@ const restoredText = (count: number): string =>
 
 // The structure the analyses read in the code a turn left: what it found that the person has not decided of.
 const warningLine = (count: number): string =>
-  count === 1
-    ? 'The structure of the project: 1 thing worth a decision'
-    : `The structure of the project: ${count} things worth a decision`;
+  count === 1 ? 'Code health: 1 thing worth a decision' : `Code health: ${count} things worth a decision`;
 
 /**
  * The conversation of a session, drawn from its events as they come: messages, tool calls, the permission
@@ -887,17 +886,22 @@ export class ScConversation extends ScElement {
       </details>
     );
     for (const finding of findings) {
-      const item = (
-        <p class="warning-item">
-          <strong>{finding.label}</strong>: {finding.said} Suggest: {finding.suggest}
-        </p>
-      );
       const fix = createElement(JlButton, {
         attrs: { class: 'fix' },
         props: { hint: FIX_HINT, label: 'Fix it', size: 'sm', variant: 'ghost' },
       });
       fix.events.register('press', () => this.events.emit('fixArchitecture', finding));
-      item.append(fix);
+      const item = (
+        <div class="warning-item">
+          <div class="warning-head">
+            <strong>{finding.label}</strong>
+            {fix}
+          </div>
+          <p class="warning-said">
+            {problemText(finding.said)} Suggest: {problemText(finding.suggest)}
+          </p>
+        </div>
+      );
       row.append(item);
     }
     return row;

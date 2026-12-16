@@ -48,10 +48,10 @@ func TestAScheduleStartsASessionOnItsPromptAtItsTimeAndOnceOnly(t *testing.T) {
 	if problem := test.App.Projects.SetDefaults(project.ID, &defaults); problem != "" {
 		t.Fatal(problem)
 	}
-	if problem := test.App.Projects.AddSchedule(project.ID, "Check the build", protocol.ScheduleEveryDay, "08:00", 0); problem != "" {
+	if problem := test.App.Projects.AddSchedule(protocol.ClientMessageAddProjectSchedule{ProjectID: project.ID, Prompt: "Check the build", Every: protocol.ScheduleEveryDay, At: "08:00"}); problem != "" {
 		t.Fatal(problem)
 	}
-	if problem := test.App.Projects.AddSchedule(project.ID, "Never asked", protocol.ScheduleEveryDay, "08:00", 0); problem != "" {
+	if problem := test.App.Projects.AddSchedule(protocol.ClientMessageAddProjectSchedule{ProjectID: project.ID, Prompt: "Never asked", Every: protocol.ScheduleEveryDay, At: "08:00"}); problem != "" {
 		t.Fatal(problem)
 	}
 	if problem := test.App.Projects.SetScheduleOn(project.ID, schedulesOf(t, test)[1].ID, false); problem != "" {
@@ -102,7 +102,7 @@ func TestASchedulesTimesCountFromWhenItWasAddedOrTurnedOn(t *testing.T) {
 	clock := &movingClock{now: afternoon}
 	test := Start(t, Options{Now: clock.Now, Replies: []fakellama.Reply{}})
 	project := test.App.Projects.Ensure(test.Workspace, protocol.LocalHost())
-	if problem := test.App.Projects.AddSchedule(project.ID, "Check the build", protocol.ScheduleEveryDay, "08:00", 0); problem != "" {
+	if problem := test.App.Projects.AddSchedule(protocol.ClientMessageAddProjectSchedule{ProjectID: project.ID, Prompt: "Check the build", Every: protocol.ScheduleEveryDay, At: "08:00"}); problem != "" {
 		t.Fatal(problem)
 	}
 	// Added after today's time: it waits for tomorrow's.

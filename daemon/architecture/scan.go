@@ -2,15 +2,19 @@ package architecture
 
 import (
 	"context"
+	"crypto/sha256"
+	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"swcode/daemon/hosts"
 )
 
 // maxFiles is how many files one scan lists: past it the report says it stopped short.
-const maxFiles = 2000
+const maxFiles = 5000
 
 // maxFileBytes is how big a source file may be to be read.
 const maxFileBytes = 512_000
@@ -22,36 +26,54 @@ var extensions = []string{
 	".py", ".rs", ".java", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".cs", ".rb", ".php",
 }
 
-// Scan reads the source files under folder and builds the facts the analyses read: the graph of what reaches into
-// what, what each folder holds, the functions that decide the most, the files that use each other, and the folders that
-// change together. folder is the project's folder or one of its own; workspace is the project's, where go.mod and the
-// git history are read from. Test files are left out, and so are the helpers they import (a Go file importing
-// `testing`) and the folders only such helpers use: a test's reach is not the project's structure.
-func Scan(ctx context.Context, host hosts.Host, workspace, folder string) (Facts, error) {
-	prefix := modulePrefix(ctx, host, workspace)
-	read, err := sourceFiles(ctx, host, folder)
+// ScanOptions is what a scan reads: the project's folder, where go.mod and the git history are, and the thresholds
+// the project changed. Folder is the project's own or one of its subfolders.
+type ScanOptions struct {
+	Workspace string
+	Folder    string
+	Choices   Choices
+}
+
+// Scan reads the source files under its folder and builds the facts the analyses read: the graph of what reaches into
+// what, what each folder holds, the functions that decide the most, and the files that change together. Test files are left out, and so are the helpers they import (a Go file importing `testing`) and the
+// folders only such helpers use: a test's reach is not the project's structure.
+func Scan(ctx context.Context, host hosts.Host, options ScanOptions) (Facts, error) {
+	prefix := modulePrefix(ctx, host, options.Workspace)
+	read, err := sourceFiles(ctx, host, options.Folder)
 	if err != nil {
 		return Facts{}, err
 	}
-	state := newScanState(read, prefix)
-	for _, name := range read.order {
-		state.read(ctx, host, name)
+	state := newScanState(read, prefix, options.Choices)
+	state.packaged = packageEntries(ctx, host, options.Folder, read.files)
+	for name := range manifestEntries(ctx, host, read.manifests, read.files) {
+		state.packaged[name] = true
 	}
-	state.readTests(ctx, host)
+	sources := parseAll(ctx, host, fileParse{texts: read.files, names: read.order, choices: options.Choices})
+	for _, name := range read.order {
+		state.read(name, sources[name])
+	}
+	state.readTests(parseAll(ctx, host, fileParse{
+		texts: read.testFiles, names: slices.Sorted(maps.Keys(read.testFiles)), choices: options.Choices,
+	}))
 	state.markTestFiles()
 	support := state.removeTestSupport()
-	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
-	for index := range state.facts.Folders {
-		folder := &state.facts.Folders[index]
-		folder.Tested = state.tested[folder.Path]
-		folder.UI = state.ui[folder.Path]
-		folder.Facade = state.facade[folder.Path]
-	}
+	state.facts.Folders = foldersOf(folderFacts{
+		uses: state.uses, holds: state.holds, files: state.files, lines: state.lines, tests: read.tests, entries: state.entries,
+	})
 	state.facts.Functions = functionsToKeep(state.functions)
-	state.facts.FileCircles = stronglyConnected(withoutFolders(state.fileUses, support))
-	if folder == workspace {
-		state.facts.Together = together(ctx, host, workspace, state.facts.Folders)
+	state.facts.Files = filesOf(state.fileSeen, state.filePoints, support)
+	state.facts.Clones = cloneGroups(state.clones)
+	state.facts.FileCircles = fileCircles(state.ownGraph(state.fileUses, support), state.ownGraph(state.loadUses, support))
+	if options.Folder == options.Workspace {
+		graph := fileGraph(state.facts.Imports, state.facts.Files)
+		state.facts.Together, state.facts.Files, state.facts.Commits = historyOf(ctx, historyScan{
+			host: host, workspace: options.Workspace, files: state.facts.Files, graph: graph, choices: options.Choices,
+		})
 	}
+	state.markUntested(state.facts.Files, read.tests)
+	state.facts.Files = filesWorthKeeping(state.facts.Files)
+	state.facts.Sources = slices.Clone(read.order)
+	state.facts.Module = prefix
 	return state.facts, nil
 }
 
@@ -63,6 +85,8 @@ type sourceRead struct {
 	tests     map[string]int
 	order     []string
 	stopped   bool
+	// manifests are the Android manifests found beside the sources, by their path on the host and in the project.
+	manifests map[string]string
 }
 
 // sourceFiles lists the project's source files under folder: the ones that make its structure, and its test files.
@@ -76,10 +100,17 @@ func sourceFiles(ctx context.Context, host hosts.Host, folder string) (sourceRea
 		listed = listed[:maxFiles]
 	}
 	paths := host.Paths()
-	read := sourceRead{files: map[string]string{}, testFiles: map[string]string{}, tests: map[string]int{}, stopped: stopped}
+	read := sourceRead{
+		files: map[string]string{}, testFiles: map[string]string{}, tests: map[string]int{}, stopped: stopped,
+		manifests: map[string]string{},
+	}
 	tasks := taskFolders(listed, paths, folder)
 	for _, file := range listed {
 		name := slashes(paths.Rel(folder, file), paths.Separator())
+		if path.Base(name) == androidManifest {
+			read.manifests[name] = file
+			continue
+		}
 		if !sourceLanguage(name) {
 			continue
 		}
@@ -127,29 +158,33 @@ func taskFiles(name string, tasks map[string]bool) bool {
 // scanState is what one scan reads while it walks the files: what each folder holds, what reaches into what, and what
 // the analyses read beyond the graph.
 type scanState struct {
-	facts        Facts
-	scanned      map[string]string
-	testFiles    map[string]string
-	prefix       string
-	holds        map[string]bool
-	files        map[string]int
-	lines        map[string]int
-	entries      map[string]bool
-	uses         map[string]map[string]bool
-	fileUses     map[string][]string
+	facts     Facts
+	scanned   map[string]string
+	testFiles map[string]string
+	prefix    string
+	holds     map[string]bool
+	files     map[string]int
+	lines     map[string]int
+	entries   map[string]bool
+	// packaged are the files the folder's package.json gives apps: ways in, though nothing imports them.
+	packaged map[string]bool
+	uses     map[string]map[string]bool
+	fileUses map[string][]string
+	// loadUses are the files each file loads as it loads: types alone and modules loaded later left out.
+	loadUses     map[string][]string
 	testFileUses map[string]bool
-	tested       map[string]bool
-	ui           map[string]bool
-	facade       map[string]bool
-	reexports    map[string]string
 	normalFiles  map[string][]string
 	functions    []Function
+	fileSeen     map[string]bool
+	filePoints   map[string]int
+	clones       map[[sha256.Size]byte][]CloneCopy
 	supportUses  map[string]bool
 	supportSeen  map[string]bool
 	normal       map[string]bool
+	choices      Choices
 }
 
-func newScanState(read sourceRead, prefix string) *scanState {
+func newScanState(read sourceRead, prefix string, choices Choices) *scanState {
 	return &scanState{
 		facts:        Facts{Read: map[string]int{}, Stopped: read.stopped},
 		scanned:      read.files,
@@ -161,36 +196,83 @@ func newScanState(read sourceRead, prefix string) *scanState {
 		entries:      map[string]bool{},
 		uses:         map[string]map[string]bool{},
 		fileUses:     map[string][]string{},
+		loadUses:     map[string][]string{},
 		testFileUses: map[string]bool{},
-		tested:       map[string]bool{},
-		ui:           map[string]bool{},
-		facade:       map[string]bool{},
-		reexports:    map[string]string{},
 		normalFiles:  map[string][]string{},
+		fileSeen:     map[string]bool{},
+		filePoints:   map[string]int{},
+		clones:       map[[sha256.Size]byte][]CloneCopy{},
 		supportUses:  map[string]bool{},
 		supportSeen:  map[string]bool{},
 		normal:       map[string]bool{},
+		choices:      choices,
 	}
 }
 
+// parsedFile is one file as its grammar read it, with its text; missing when it could not be read or was too big.
+type parsedFile struct {
+	text    string
+	read    fileRead
+	missing bool
+}
+
+// fileParse is what a scan parses in one go: the files' texts by name, the names in the listing's order, and the
+// analyses the project reads.
+type fileParse struct {
+	texts   map[string]string
+	names   []string
+	choices Choices
+}
+
+// parseAll reads the files in one go where the host can (a WSL or SSH host, where each read was a round trip), and
+// parses them on every core: the grammars are most of a scan's time, and reading 2,300 files one by one over WSL
+// took 21 s. The results are applied in the listing's order afterwards, so a scan stays the same from run to run.
+func parseAll(ctx context.Context, host hosts.Host, parse fileParse) map[string]parsedFile {
+	paths := make([]string, len(parse.names))
+	for index, name := range parse.names {
+		paths[index] = parse.texts[name]
+	}
+	texts := hosts.ReadFiles(ctx, host, paths, maxFileBytes)
+	parsed := make([]parsedFile, len(parse.names))
+	next := make(chan int)
+	var workers sync.WaitGroup
+	for range max(1, runtime.GOMAXPROCS(0)) {
+		workers.Go(func() {
+			for index := range next {
+				text, read := texts[paths[index]]
+				if !read {
+					parsed[index] = parsedFile{missing: true}
+					continue
+				}
+				parsed[index] = parsedFile{text: string(text), read: readTree(parse.names[index], string(text), parse.choices)}
+			}
+		})
+	}
+	for index := range parse.names {
+		next <- index
+	}
+	close(next)
+	workers.Wait()
+	byName := make(map[string]parsedFile, len(parse.names))
+	for index, name := range parse.names {
+		byName[name] = parsed[index]
+	}
+	return byName
+}
+
 // read is one source file: what its folder holds, what it reaches into, and what its functions decide.
-func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
+func (s *scanState) read(name string, file parsedFile) {
 	own := dirOf(name)
 	s.holds[own] = true
 	s.facts.Read[languageLabel(readLanguage(name))]++
-	text, err := host.ReadFile(ctx, s.scanned[name])
-	if err != nil || len(text) > maxFileBytes {
+	if file.missing {
 		s.files[own]++
 		s.facts.Skipped++
 		return
 	}
-	imports, entry, declared := readFile(name, string(text))
-	if spec, reexport := reexportSpec(string(text)); reexport {
-		if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" {
-			s.reexports[name] = target
-		}
-	}
-	if generatedFile(name, string(text)) {
+	text, found := file.text, file.read
+	imports, entry, declared := expandGlobs(own, found.imports, s.scanned), found.entry, found.functions
+	if generatedFile(name, text) {
 		return
 	}
 	if testCode(imports) {
@@ -198,44 +280,45 @@ func (s *scanState) read(ctx context.Context, host hosts.Host, name string) {
 		s.markSupportUses(own, imports)
 		return
 	}
-	if _, seen := s.ui[own]; !seen {
-		s.ui[own] = true
-	}
-	if !uiCode(string(text)) {
-		s.ui[own] = false
-	}
 	s.normal[own] = true
 	s.normalFiles[own] = append(s.normalFiles[own], name)
 	s.files[own]++
-	s.lines[own] += codeLines(string(text))
-	s.entries[own] = s.entries[own] || entry || isEntryFile(name)
-	s.addFunctions(own, declared)
-	s.addUses(name, own, imports)
+	lines := codeLines(text)
+	s.lines[own] += lines
+	s.fileSeen[name] = true
+	for _, function := range declared {
+		s.filePoints[name] += function.Points
+	}
+	s.entries[own] = s.entries[own] || entry || isEntryFile(name) || s.packaged[name]
+	s.addFunctions(name, declared)
+	s.addClones(name, declared)
+	s.addUses(sourceUses{name: name, own: own, imports: imports, text: text, loaded: found.loaded})
+	s.addLoads(name, own, found.loaded)
 }
 
-// readTests reads what the tests reach: the folders their imports cover, and the files only they use.
-func (s *scanState) readTests(ctx context.Context, host hosts.Host) {
-	for name, file := range s.testFiles {
-		text, err := host.ReadFile(ctx, file)
-		if err != nil || len(text) > maxFileBytes {
+// addLoads keeps the files one file loads as it loads: what a circle of files runs through.
+func (s *scanState) addLoads(name, own string, loaded map[string]bool) {
+	for spec := range loaded {
+		if file := resolveFile(own, spec, s.prefix, s.scanned); file != "" && file != name && !slices.Contains(s.loadUses[name], file) {
+			s.loadUses[name] = append(s.loadUses[name], file)
+		}
+	}
+}
+
+// readTests reads what the tests reach: the files only they use.
+func (s *scanState) readTests(tests map[string]parsedFile) {
+	for name, file := range tests {
+		if file.missing {
 			continue
 		}
-		imports, _, _ := readFile(name, string(text))
+		imports := file.read.imports
+		if strings.HasSuffix(name, ".go") {
+			continue
+		}
 		own := dirOf(name)
-		script := !strings.HasSuffix(name, ".go")
-		s.tested[own] = true
-		for _, spec := range imports {
-			if target := resolve(own, spec, s.prefix, s.scanned); target != "" && target != own {
-				s.tested[target] = true
-			}
-			if !script {
-				continue
-			}
+		for _, spec := range expandGlobs(own, imports, s.scanned) {
 			if target := resolveFile(own, spec, s.prefix, s.scanned); target != "" && target != name {
 				s.testFileUses[target] = true
-				if reexport, ok := s.reexports[target]; ok {
-					s.tested[dirOf(reexport)] = true
-				}
 			}
 		}
 	}
@@ -244,7 +327,7 @@ func (s *scanState) readTests(ctx context.Context, host hosts.Host) {
 // markTestFiles drops the folders whose files are all test code: the tests', the helpers they import, and what those
 // helpers import in their turn.
 func (s *scanState) markTestFiles() {
-	support := supportFiles(s.fileUses, s.testFileUses)
+	support := supportFiles(s.fileUses, s.testFileUses, s.wayIn)
 	for folder, files := range s.normalFiles {
 		if slices.ContainsFunc(files, func(name string) bool { return !support[name] }) {
 			s.normal[folder] = true
@@ -252,19 +335,6 @@ func (s *scanState) markTestFiles() {
 		}
 		delete(s.normal, folder)
 		s.supportSeen[folder] = true
-	}
-	for folder, files := range s.normalFiles {
-		if len(files) == 0 {
-			continue
-		}
-		facade := true
-		for _, name := range files {
-			if _, reexport := s.reexports[name]; !reexport {
-				facade = false
-				break
-			}
-		}
-		s.facade[folder] = facade
 	}
 	// A script folder that holds tests and nothing of the project reaches into is the tests' own: its scripts are theirs too.
 	for folder := range s.holds {
@@ -275,6 +345,43 @@ func (s *scanState) markTestFiles() {
 		s.supportSeen[folder] = true
 	}
 }
+
+// markUntested marks the files no test reaches: a Go file whose folder holds no test, a script no test file loads,
+// directly or through the files it uses. A file of another language is left unmarked: nothing tells.
+func (s *scanState) markUntested(files []File, tests map[string]int) {
+	reached := map[string]bool{}
+	queue := []string{}
+	for file := range s.testFileUses {
+		reached[file] = true
+		queue = append(queue, file)
+	}
+	for len(queue) > 0 {
+		file := queue[0]
+		queue = queue[1:]
+		for _, target := range s.fileUses[file] {
+			if !reached[target] {
+				reached[target] = true
+				queue = append(queue, target)
+			}
+		}
+	}
+	for index, file := range files {
+		switch {
+		case strings.HasSuffix(file.Path, ".go"):
+			files[index].Untested = tests[dirOf(file.Path)] == 0
+		case scriptFile(file.Path):
+			files[index].Untested = !reached[file.Path]
+		}
+	}
+}
+
+// scriptFile tells whether a file is JavaScript or TypeScript, whose tests the scan follows by their imports.
+func scriptFile(name string) bool {
+	return scriptLanguages[readLanguage(name)]
+}
+
+// wayIn tells whether a file is a way into the project: a test importing it leaves it the project's, not the test's.
+func (s *scanState) wayIn(name string) bool { return s.packaged[name] || isEntryFile(name) }
 
 func (s *scanState) folderHasScriptTest(folder string) bool {
 	for name := range s.testFiles {
@@ -295,7 +402,7 @@ func (s *scanState) folderUsed(folder string) bool {
 }
 
 // supportFiles is the files test code alone reaches: those a test file imports, and what those import in their turn.
-func supportFiles(fileUses map[string][]string, testFiles map[string]bool) map[string]bool {
+func supportFiles(fileUses map[string][]string, testFiles map[string]bool, wayIn func(string) bool) map[string]bool {
 	users := map[string][]string{}
 	for file, targets := range fileUses {
 		for _, target := range targets {
@@ -310,7 +417,7 @@ func supportFiles(fileUses map[string][]string, testFiles map[string]bool) map[s
 	for changed := true; changed; {
 		changed = false
 		for file := range candidates {
-			if support[file] || !onlySupportFiles(users[file], support) {
+			if support[file] || wayIn(file) || !onlySupportFiles(users[file], support) {
 				continue
 			}
 			support[file] = true
@@ -342,35 +449,82 @@ func (s *scanState) markSupportUses(own string, imports []string) {
 	}
 }
 
-func (s *scanState) addFunctions(own string, declared []functionRead) {
+func (s *scanState) addFunctions(name string, declared []functionRead) {
+	s.functions = append(s.functions, functionsWorthALook(name, declared, s.choices)...)
+}
+
+// functionsWorthALook are the functions of one file that break one of the thresholds: what the report keeps of them.
+func functionsWorthALook(name string, declared []functionRead, choices Choices) []Function {
+	complex, long := choices.limitCount(complexPointsLimit), choices.limitCount(longFunctionLimit)
+	params, depth := choices.limitCount(manyParametersLimit), choices.limitCount(deepNestingLimit)
+	found := []Function{}
 	for _, function := range declared {
-		if function.Points < complexPoints && function.Lines <= longFunctionLines &&
-			function.Params <= manyParameters && function.Depth <= deepNesting {
+		if function.Points < complex && function.Lines <= long && function.Params <= params && function.Depth <= depth {
 			continue
 		}
-		s.functions = append(s.functions, Function{
-			Folder: own, Name: function.Name, Line: function.Line, Points: function.Points,
-			Params: function.Params, Lines: function.Lines, Depth: function.Depth,
+		found = append(found, Function{
+			Folder: dirOf(name), Path: name, Owner: function.Owner, Name: function.Name, Line: function.Line,
+			Points: function.Points, Params: function.Params, Lines: function.Lines, Depth: function.Depth,
+		})
+	}
+	return found
+}
+
+// addClones keeps a function body by the tokens it holds, so the scan tells which files hold the same code.
+func (s *scanState) addClones(name string, declared []functionRead) {
+	tokens := s.choices.limitCount(cloneTokensLimit)
+	for _, function := range declared {
+		if function.Nested || function.Tokens == "" || strings.Count(function.Tokens, "\x00")+1 < tokens {
+			continue
+		}
+		key := sha256.Sum256([]byte(function.Tokens))
+		s.clones[key] = append(s.clones[key], CloneCopy{
+			Path: name, Name: function.Name, Line: function.Line, Lines: function.Lines,
 		})
 	}
 }
 
-func (s *scanState) addUses(name, own string, imports []string) {
-	for _, spec := range imports {
+// sourceUses is what a source file uses: its name and folder, the imports it names and its text, and which of those
+// imports it loads as it loads.
+type sourceUses struct {
+	name    string
+	own     string
+	imports []string
+	text    string
+	loaded  map[string]bool
+}
+
+func (s *scanState) addUses(uses sourceUses) {
+	for _, spec := range uses.imports {
 		// The files of one folder reach into each other without making an edge of the folders, so the files are
 		// read before what a folder reaches into is known.
-		if file := resolveFile(own, spec, s.prefix, s.scanned); file != "" && file != name {
-			s.fileUses[name] = append(s.fileUses[name], file)
+		file := resolveFile(uses.own, spec, s.prefix, s.scanned)
+		if file != "" && file != uses.name {
+			s.fileUses[uses.name] = append(s.fileUses[uses.name], file)
 		}
-		target := resolve(own, spec, s.prefix, s.scanned)
-		if target == "" || target == own {
+		target := resolve(uses.own, spec, s.prefix, s.scanned)
+		if (file != "" && file != uses.name) || (target != "" && target != uses.own) {
+			found := importOf(uses.name, file, target, lineOf(uses.text, spec))
+			found.Loaded = uses.loaded[spec]
+			s.facts.Imports = append(s.facts.Imports, found)
+		}
+		if target == "" || target == uses.own {
 			continue
 		}
-		if s.uses[own] == nil {
-			s.uses[own] = map[string]bool{}
+		if s.uses[uses.own] == nil {
+			s.uses[uses.own] = map[string]bool{}
 		}
-		s.uses[own][target] = true
+		s.uses[uses.own][target] = true
 	}
+}
+
+// importOf is one import as an explanation shows it: the file it reaches when one is known, else the folder.
+func importOf(name, file, target string, line int) Import {
+	to, folder := target, target
+	if file != "" {
+		to, folder = file, dirOf(file)
+	}
+	return Import{From: name, To: to, Folder: folder, Line: line}
 }
 
 // removeTestSupport drops the folders that are test code only, with their files and functions, from the structure.
@@ -393,14 +547,6 @@ func (s *scanState) removeTestSupport() map[string]bool {
 	return support
 }
 
-// readFile is what a source file holds: what it imports, whether it is a way into the project, and what each of its
-// functions is. Only a grammar reads a file: a language the catalogue has none for is counted by its files and lines,
-// and says nothing of what it reaches into or of its functions.
-func readFile(name, text string) (imports []string, entry bool, functions []functionRead) {
-	imports, entry, functions, _ = readTree(name, text)
-	return imports, entry, functions
-}
-
 // functionsToKeep is the functions the report reads, the most decisions first.
 func functionsToKeep(functions []Function) []Function {
 	slices.SortStableFunc(functions, func(a, b Function) int {
@@ -418,17 +564,28 @@ func functionsToKeep(functions []Function) []Function {
 	return functions
 }
 
+// folderFacts is what a scan knows of each folder: what it reaches, whether it holds source files, and how many files,
+// lines and tests it has.
+type folderFacts struct {
+	uses    map[string]map[string]bool
+	holds   map[string]bool
+	files   map[string]int
+	lines   map[string]int
+	tests   map[string]int
+	entries map[string]bool
+}
+
 // foldersOf is the folders that hold source files and the edges between them: an edge to a folder with no source file
 // of its own is not one of the project's parts, and is left out.
-func foldersOf(uses map[string]map[string]bool, holds map[string]bool, files, lines, tests map[string]int, entries map[string]bool) []Folder {
-	folders := make([]Folder, 0, len(holds))
-	for name := range holds {
+func foldersOf(facts folderFacts) []Folder {
+	folders := make([]Folder, 0, len(facts.holds))
+	for name := range facts.holds {
 		folders = append(folders, Folder{
 			Path:  name,
-			Files: files[name],
-			Lines: lines[name],
-			Tests: tests[name],
-			Entry: entries[name],
+			Files: facts.files[name],
+			Lines: facts.lines[name],
+			Tests: facts.tests[name],
+			Entry: facts.entries[name],
 		})
 	}
 	slices.SortFunc(folders, func(a, b Folder) int { return strings.Compare(a.Path, b.Path) })
@@ -438,7 +595,7 @@ func foldersOf(uses map[string]map[string]bool, holds map[string]bool, files, li
 	}
 	for index, folder := range folders {
 		reached := []string{}
-		for target := range uses[folder.Path] {
+		for target := range facts.uses[folder.Path] {
 			if _, kept := place[target]; kept {
 				reached = append(reached, target)
 			}
@@ -474,10 +631,12 @@ func modulePrefix(ctx context.Context, host hosts.Host, workspace string) string
 }
 
 // isTest tells whether a file is one of the project's tests: what it imports says nothing of how the code is made,
-// and a test's reach into a helper would otherwise look like a circle of the project's own.
+// and a test's reach into a helper would otherwise look like the project's own.
 func isTest(name string) bool {
 	base := strings.ToLower(path.Base(name))
-	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
+	// Vitest's type tests are `*.test-d.ts`: checked by the compiler, they are tests all the same.
+	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") ||
+		strings.Contains(base, ".test-d.") {
 		return true
 	}
 	// A Java or Kotlin tree keeps its tests in a folder of their own, which no file name says.
@@ -488,38 +647,6 @@ func isTest(name string) bool {
 // testCode tells whether a file is the tests' own: a Go file that imports testing is a helper of the tests, as a
 // file named one of them is.
 func testCode(imports []string) bool { return slices.Contains(imports, "testing") }
-
-// reexportSpec is the file a file only re-exports, and whether it only does that: a test that reaches a re-export
-// reaches what it names.
-func reexportSpec(text string) (string, bool) {
-	spec := ""
-	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
-			continue
-		}
-		rest, found := strings.CutPrefix(trimmed, "export * from '")
-		if !found {
-			return "", false
-		}
-		end := strings.Index(rest, "'")
-		if end < 0 || strings.TrimSpace(rest[end+1:]) != ";" {
-			return "", false
-		}
-		if spec != "" {
-			return "", false
-		}
-		spec = rest[:end]
-	}
-	return spec, spec != ""
-}
-
-// uiCode tells whether a file is a component: it draws with the project's own component library, and the e2e suite
-// drives it in a browser, where a unit test would need a DOM the project does not set up.
-func uiCode(text string) bool {
-	return strings.Contains(text, "'@jadis/core'") || strings.Contains(text, "\"@jadis/core\"") ||
-		strings.Contains(text, "'@syware/jlib'") || strings.Contains(text, "\"@syware/jlib\"")
-}
 
 // codeLines is how many lines of a file hold code: comments and blank lines are no part of what a folder really holds.
 func codeLines(text string) int {
@@ -554,21 +681,52 @@ func codeLines(text string) int {
 	return count
 }
 
-// generatedFile tells whether a Go file is generated: the `Code generated … DO NOT EDIT.` line before its package
-// says it is no code a person writes, so neither its size nor its functions are the project's own.
-func generatedFile(name, text string) bool {
-	if !strings.HasSuffix(name, ".go") {
-		return false
-	}
-	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(line, "package ") {
-			return false
-		}
-		if strings.HasPrefix(line, "// Code generated ") && strings.HasSuffix(line, " DO NOT EDIT.") {
+// generatedFile tells whether a file is generated, as its first lines say in any language: `Code generated … DO NOT
+// EDIT.`, `@generated`, `Generated by …`, `Do not edit`. It changes because what it is made from did, so it is no part
+// of what the project's authors write.
+func generatedFile(_, text string) bool {
+	lines := strings.SplitN(text, "\n", generatedHeaderLines+1)
+	for _, line := range lines[:min(len(lines), generatedHeaderLines)] {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "do not edit") || strings.Contains(lower, "@generated") || strings.Contains(lower, "generated by") ||
+			strings.Contains(lower, "code generated") {
 			return true
 		}
 	}
 	return false
+}
+
+// generatedHeaderLines is how many first lines of a file say whether it is generated.
+const generatedHeaderLines = 5
+
+// fileGraph is what each source file reaches through its imports, among the project's own files: the file it imports,
+// or every file of the package it imports (Go).
+func fileGraph(imports []Import, files []File) map[string][]string {
+	inFolder := map[string][]string{}
+	known := map[string]bool{}
+	for _, file := range files {
+		inFolder[dirOf(file.Path)] = append(inFolder[dirOf(file.Path)], file.Path)
+		known[file.Path] = true
+	}
+	graph := map[string][]string{}
+	for _, one := range imports {
+		if !known[one.From] {
+			continue
+		}
+		targets := inFolder[one.Folder]
+		if one.To != one.Folder {
+			targets = []string{one.To}
+		}
+		for _, target := range targets {
+			if known[target] && target != one.From && !slices.Contains(graph[one.From], target) {
+				graph[one.From] = append(graph[one.From], target)
+			}
+		}
+	}
+	for from := range graph {
+		slices.Sort(graph[from])
+	}
+	return graph
 }
 
 // testSupport is the folders that are test code only: every file imports testing, or the folder is reached only by
@@ -612,26 +770,6 @@ func onlySupport(users []string, support map[string]bool) bool {
 	return true
 }
 
-// withoutFolders is the file edges that stay once the files of the folders are left out.
-func withoutFolders(fileUses map[string][]string, folders map[string]bool) map[string][]string {
-	kept := map[string][]string{}
-	for name, targets := range fileUses {
-		if folders[dirOf(name)] {
-			continue
-		}
-		reached := []string{}
-		for _, target := range targets {
-			if !folders[dirOf(target)] {
-				reached = append(reached, target)
-			}
-		}
-		if len(reached) > 0 {
-			kept[name] = reached
-		}
-	}
-	return kept
-}
-
 // resolve is the folder an import names, from the folder of the file that makes it: empty when it names nothing of
 // the project, a package of a dependency or a file the scan did not read.
 func resolve(own, spec, prefix string, scanned map[string]string) string {
@@ -657,6 +795,10 @@ func resolveFile(own, spec, prefix string, scanned map[string]string) string {
 	target := joinIn(own, spec)
 	if target == "" || strings.HasPrefix(target, "..") {
 		return ""
+	}
+	// An import may write the file's own extension (`./text.ts`), as a glob's matches all do.
+	if _, ok := scanned[target]; ok {
+		return target
 	}
 	for _, candidate := range candidates(target) {
 		if _, ok := scanned[candidate]; ok {

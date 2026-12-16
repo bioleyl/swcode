@@ -9,9 +9,9 @@ export interface SettingOption {
   label: string;
 }
 
-/** How the settings page shows a setting: free text (a password for a key), or a choice among fixed options. */
+/** How the settings page shows a setting: free text (a password for a key, a short number), or a choice among fixed options. */
 export type SettingControl =
-  | { kind: 'text'; placeholder: string; secret?: boolean }
+  | { kind: 'text'; placeholder: string; secret?: boolean; number?: boolean }
   | { kind: 'choice'; options: readonly SettingOption[] };
 
 export interface SettingField {

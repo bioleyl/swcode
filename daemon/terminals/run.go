@@ -21,7 +21,7 @@ const (
 // the lock. What the scrollback dropped since that point is gone: the read starts at what is left.
 func (t *terminal) readFrom(after int) ([]byte, int, bool) {
 	dropped := t.printed - len(t.buffer)
-	return append([]byte(nil), t.buffer[max(after, dropped)-dropped:]...), t.printed, t.running
+	return append([]byte(nil), t.buffer[max(after, dropped)-dropped:]...), t.printed, t.running && !t.closing
 }
 
 // Run types a command in a terminal's shell and waits until the shell says it ended: the person answers what it

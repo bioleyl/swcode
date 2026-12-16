@@ -27,7 +27,7 @@ describe('a terminal of the project', () => {
     const dialog = page.locator('session-page sc-terminal jl-dialog');
     // The dialog's own Close comes first: jlib moves a toast into the open dialog, with a Close of its own.
     const dialogClose = dialog.getByRole('button', { exact: true, name: 'Close' }).first();
-    await openPanelPart(page, 'terminals-section');
+    await openPanelPart(page, 'terminals');
     await panel.getByRole('button', { name: 'New terminal' }).click();
     await page.evaluate('0');
     // The dialog shows the terminal's name; the side panel renames it in place.
@@ -79,7 +79,7 @@ describe('a terminal of the project', () => {
     // A page reloaded asks for the terminal again: what it printed so far comes with it.
     await page.reload();
     await settle(page);
-    await openPanelPart(page, 'terminals-section');
+    await openPanelPart(page, 'terminals');
     await panel.getByRole('button', { exact: true, name: 'dev server' }).click();
     await page.evaluate('0');
     await expect.poll(async () => page.locator(ROWS).textContent()).toContain('first-terminal');

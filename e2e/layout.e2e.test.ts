@@ -6,7 +6,6 @@ import {
   DESKTOP,
   EDIT_FLOW,
   LAPTOP,
-  openPanelPart,
   overflow,
   PHONE,
   settle,
@@ -21,6 +20,8 @@ afterEach(stopRigs);
 const PARAGRAPHS = 80;
 const LONG_REPLY = Array.from({ length: PARAGRAPHS }, (_, index) => `Paragraph ${index + 1}.`).join('\n\n');
 const WHEEL_UP = -400;
+// A turn long enough for the status bar to be read while it runs.
+const STATUS_TURN_MS = 3_000;
 
 const BODY_BACKGROUND = 'getComputedStyle(document.body).backgroundColor';
 
@@ -42,6 +43,34 @@ describe('on a phone', () => {
     const sheet = await page.locator('sc-permission .card').boundingBox();
     const tabs = await page.locator('jl-tab-bar').boundingBox();
     expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(Math.round(tabs?.y ?? 0));
+  });
+
+  it('keeps the computer pill as wide as the nav, whatever the length of a computer’s name', async () => {
+    const rig = await start({ replies: [] });
+    // A phone's select is the native one, as wide as its longest option: a computer with a long name, never shown.
+    const longName = 'Docuteam laptop of the office downstairs, by the window';
+    const stored = JSON.stringify({
+      computers: [{ address: 'http://127.0.0.1:9', id: 'far', name: longName, token: 'none' }],
+      current: 'local',
+    });
+    const page = await rig.browser.newPage({ hasTouch: true, isMobile: true, viewport: PHONE });
+    await page.addInitScript(`localStorage.setItem('swcode.computers', ${JSON.stringify(stored)})`);
+    await page.goto(rig.link);
+    await settle(page);
+    await page
+      .getByRole('button', { name: /menu|navigation/i })
+      .first()
+      .tap();
+    await page.locator('sc-computer-switch option', { hasText: longName }).waitFor({ state: 'attached' });
+
+    const rightOf = async (selector: string): Promise<number> => {
+      const box = await page.locator(selector).boundingBox();
+      return Math.round((box?.x ?? 0) + (box?.width ?? 0));
+    };
+    // The drawer slides in: measured once it stands.
+    await expect.poll(async () => (await page.locator('sc-nav').boundingBox())?.x).toBe(0);
+    expect(await rightOf('sc-computer-switch .where')).toBeLessThanOrEqual(await rightOf('sc-nav'));
+    expect(await overflow(page)).toBe(0);
   });
 });
 
@@ -67,7 +96,7 @@ describe('a long conversation', () => {
 });
 
 describe('the side panel', () => {
-  it('leaves the header’s buttons on its row beside a long title, and shows llm-server and the build', async () => {
+  it('leaves the header’s buttons on its row beside a long title; the status bar shows llm-server and the build', async () => {
     const rig = await start({ replies: [{ text: 'Hello there.' }] });
     const page = await rig.browser.newPage({ viewport: LAPTOP });
     await page.goto(rig.link);
@@ -88,16 +117,13 @@ describe('the side panel', () => {
     const state = await page.locator('session-page header .status').boundingBox();
     expect((title?.x ?? 0) + (title?.width ?? 0)).toBeLessThanOrEqual(state?.x ?? 0);
     // The build comes with the daemon's status, which the page asks for by itself: it may still be on its way.
-    await expect
-      .poll(() => page.locator('session-page sc-side-panel .version').textContent())
-      .toBe(`swcode ${E2E_VERSION}`);
-    await openPanelPart(page, 'servers-section');
-    const server = page.locator('session-page sc-side-panel .server');
-    await server.locator('.state', { hasText: 'Connected' }).waitFor();
-    expect(await server.count()).toBe(1);
+    await expect.poll(() => page.locator('sc-status-bar .version').textContent()).toBe(`swcode ${E2E_VERSION}`);
+    const source = page.locator('sc-status-bar .source');
+    await expect.poll(() => source.getAttribute('data-reachable')).toBe('true');
+    expect(await source.count()).toBe(1);
   });
 
-  it('hides and shows again from the session’s header, and stays as it was left', async () => {
+  it('closes while nothing is live, and stays as the person left it', async () => {
     const rig = await start({ replies: [{ text: 'Hello there.' }] });
     const page = await rig.browser.newPage({ viewport: DESKTOP });
     await page.goto(rig.link);
@@ -105,6 +131,15 @@ describe('the side panel', () => {
     await page.locator('home-page textarea').press('Enter');
     await page.getByText('Hello there.').waitFor();
     const panel = page.locator('session-page sc-side-panel');
+    const ring = page.locator('session-page .header-ring');
+    await expect.poll(() => panel.isVisible()).toBe(false);
+
+    await page.getByRole('button', { name: 'Show the side panel' }).click();
+    await settle(page);
+    expect(await panel.isVisible()).toBe(true);
+    expect(await ring.isVisible()).toBe(false);
+    await page.reload();
+    await page.getByText('Hello there.').waitFor();
     expect(await panel.isVisible()).toBe(true);
 
     await page.getByRole('button', { name: 'Hide the side panel' }).click();
@@ -113,10 +148,20 @@ describe('the side panel', () => {
     await page.reload();
     await page.getByText('Hello there.').waitFor();
     expect(await panel.isVisible()).toBe(false);
+  });
+});
 
-    await page.getByRole('button', { name: 'Show the side panel' }).click();
-    await settle(page);
-    expect(await panel.isVisible()).toBe(true);
+describe('the status bar', () => {
+  it('says how many sessions work while a turn runs, and nothing once all is quiet', async () => {
+    const rig = await start({ replies: [{ delayMs: STATUS_TURN_MS, text: 'Done.' }] });
+    const page = await rig.browser.newPage({ viewport: DESKTOP });
+    await page.goto(rig.link);
+    await page.locator('home-page textarea').fill('Hi');
+    await page.locator('home-page textarea').press('Enter');
+    const line = page.locator('sc-status-bar .sessions');
+    await expect.poll(() => line.textContent()).toBe('1 working');
+    await page.getByText('Done.').waitFor({ timeout: STATUS_TURN_MS * 2 });
+    await expect.poll(() => line.textContent()).toBe('');
   });
 });
 

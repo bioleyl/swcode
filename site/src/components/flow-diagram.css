@@ -1,0 +1,97 @@
+:host {
+  display: block;
+}
+
+ol {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.part {
+  display: grid;
+  align-content: start;
+  gap: var(--jl-space-2);
+  padding: var(--jl-space-6);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-lg);
+  background: var(--jl-surface);
+}
+
+/* The daemon is swcode itself: it stands out. */
+.part:nth-child(3) {
+  border-color: var(--jl-accent-line);
+  box-shadow: 0 0 0 4px var(--jl-accent-soft);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: var(--jl-space-2);
+  border-radius: var(--jl-radius);
+  background: var(--jl-accent-soft);
+  color: var(--jl-accent);
+}
+
+strong {
+  color: var(--jl-text);
+  font-size: var(--jl-font-lg);
+}
+
+.text {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-sm);
+  line-height: 1.55;
+}
+
+.link {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 6.5rem;
+  padding-inline: var(--jl-space-2);
+}
+
+.link::before {
+  content: "";
+  position: absolute;
+  inset-inline: var(--jl-space-2);
+  top: 50%;
+  border-top: 2px dashed var(--jl-line-strong);
+}
+
+.link span {
+  position: relative;
+  padding: var(--jl-space-1) var(--jl-space-3);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-pill);
+  background: var(--jl-bg);
+  color: var(--jl-muted);
+  font-family: var(--jl-font-mono);
+  font-size: var(--jl-font-xs);
+}
+
+/* Stacked on a narrow screen: the arrows go down. */
+@media (max-width: 56rem) {
+  ol {
+    grid-template-columns: 1fr;
+  }
+
+  .link {
+    min-height: 3.5rem;
+  }
+
+  .link::before {
+    inset-inline: auto;
+    inset-block: 0;
+    left: 50%;
+    top: 0;
+    border-top: 0;
+    border-left: 2px dashed var(--jl-line-strong);
+  }
+}

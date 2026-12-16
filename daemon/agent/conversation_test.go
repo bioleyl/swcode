@@ -209,3 +209,22 @@ func TestOnlyTheReadsThatFollowOneAnotherAtTheStartRunTogether(t *testing.T) {
 		t.Fatalf("%d with a tool the agent lacks", got)
 	}
 }
+
+func TestWhatALastTurnBroughtToTheArchitectureIsReadWithTheNextMessage(t *testing.T) {
+	got := ConversationOf(events(
+		protocol.SessionEventUserMessage{ID: "u1", Text: "Change it"},
+		protocol.SessionEventAssistantMessage{ID: "a1", Text: "Done"},
+		protocol.SessionEventArchitectureChecked{Findings: []protocol.ArchitectureFinding{
+			{ID: "circle:a+b", Label: "Circles", Said: "a and b use each other.", Suggest: "Cut one way."},
+		}},
+		protocol.SessionEventUserMessage{ID: "u2", Text: "Next"},
+	), nil)
+	if len(got) != 3 || got[2].Role != llm.RoleUser {
+		t.Fatalf("got %+v", got)
+	}
+	for _, wanted := range []string{"acceptproblem", "- [Circles] a and b use each other. Cut one way. (id circle:a+b)", "]\nNext"} {
+		if !strings.Contains(got[2].Content, wanted) {
+			t.Fatalf("the message does not say %q:\n%s", wanted, got[2].Content)
+		}
+	}
+}

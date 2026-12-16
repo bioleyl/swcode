@@ -153,7 +153,7 @@ func TestAProjectsServersAreListedChangedAndReachedAgain(t *testing.T) {
 		t.Fatalf("once reached: %+v", status)
 	}
 	// Renamed, it keeps what the project allowed it; removed, that goes with it.
-	test.App.Projects.Allow(project.Path, project.Host, nil, nil, []string{"greeter"})
+	test.App.Projects.Allow(project.Path, project.Host, protocol.ProjectAllowed{Servers: []string{"greeter"}})
 	if problem := test.App.Projects.SetMcpServer(project.ID, "greeter", protocol.McpServerConfig{Name: "hello", URL: server.URL}); problem != "" {
 		t.Fatal(problem)
 	}

@@ -1,13 +1,15 @@
+import { Bus } from '@jadis/core';
+
 import { ArchitectureViewSchema } from '../../../shared/protocol/architecture.schema';
 import { ENDPOINTS, PROJECT_PARAM } from '../../../shared/protocol/endpoints';
 import { appDefaults, startingChoices } from '../lib/new-session';
 import { jsonOf, request } from './api';
-import { daemon } from './daemon';
+import { daemon, daemonBus } from './daemon';
 import { daemonState } from './daemon-status';
 
 import type {
+  ArchitectureAnswer,
   ArchitectureChoiceAsked,
-  ArchitectureDecision,
   ArchitectureProblem,
   ArchitectureView,
 } from '../../../shared/protocol/architecture.schema';
@@ -22,6 +24,33 @@ const kept = new Map<string, ArchitectureView>();
 
 /** What the project keeps of its structure, as last read; nothing before it was read. */
 export const keptArchitecture = (projectId: string): ArchitectureView | undefined => kept.get(projectId);
+
+/**
+ * A project's structure read anew, by its id: the daemon says when a project kept it again (a turn's end, the agent's
+ * codehealth or acceptproblem, a decision made elsewhere), and the page holding it reads it, so the side panel and
+ * the Code health tab show the counts the project has now.
+ */
+export const architectureBus = new Bus<{ changed: string }>();
+
+// The structure lives as long as the page: its bus listener never needs to stop.
+const forever = new AbortController().signal;
+
+daemonBus.register(
+  'message',
+  (message) => {
+    // Only a project the page already read is read again: one no page showed yet is read when one shows it.
+    if (message.type !== 'architectureChanged' || !kept.has(message.projectId)) {
+      return;
+    }
+    const projectId = message.projectId;
+    void readArchitecture(projectId).then((view) => {
+      if (view !== undefined) {
+        architectureBus.emit('changed', projectId);
+      }
+    });
+  },
+  forever
+);
 
 /**
  * Reads what the project keeps of its structure; `again` reads the code first and keeps it, which takes as long as
@@ -39,15 +68,21 @@ export async function readArchitecture(projectId: string, again = false): Promis
   return parsed.data;
 }
 
-/** Says what the person made of one problem the report found: the project keeps it from then on. */
+/**
+ * Says what the person made of one problem the report found: accepted with its reason, or undecided again. The
+ * project keeps it from then on.
+ */
 export async function decideArchitecture(
   projectId: string,
   problemId: string,
-  decision: ArchitectureDecision
+  decision: ArchitectureAnswer,
+  reason?: string
 ): Promise<ArchitectureView | undefined> {
   const query = new URLSearchParams({ [PROJECT_PARAM]: projectId });
   const parsed = ArchitectureViewSchema.safeParse(
-    await jsonOf(await request('POST', `${ENDPOINTS.architectureDecision}?${query}`, { decision, problemId }))
+    await jsonOf(
+      await request('POST', `${ENDPOINTS.architectureDecision}?${query}`, { decision, problemId, reason })
+    )
   );
   if (!parsed.success) {
     return undefined;
@@ -57,8 +92,9 @@ export async function decideArchitecture(
 }
 
 /**
- * Says which analyses the project reads, or the order of the layers it declares: the report once it is chosen, without
- * reading the code again, since an analysis reads what the project already keeps.
+ * Says which analyses the project reads, the order of the layers it declares, the dependencies it forbids, or the
+ * thresholds it changes: the report once it is chosen. Only a threshold reads the code again, since a few of them
+ * decide what a scan keeps.
  */
 export async function chooseArchitecture(
   projectId: string,
@@ -103,4 +139,4 @@ export function fixArchitectureProblem(project: Project, problem: ArchitecturePr
  * about it. The same words go to a session of its own and to the session that found it.
  */
 export const architectureFixPrompt = (problem: { said: string; suggest: string }): string =>
-  `Fix this in the project's structure: ${problem.said} What could be done about it: ${problem.suggest}`;
+  `Fix this code health problem: ${problem.said} What could be done about it: ${problem.suggest}`;

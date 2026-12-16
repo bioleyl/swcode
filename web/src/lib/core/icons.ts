@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
   Circle,
   CircleAlert,
   CircleArrowUp,
@@ -29,6 +31,7 @@ import {
   Gamepad2,
   GitBranch,
   Globe,
+  HeartPulse,
   Image,
   Info,
   Keyboard,
@@ -42,6 +45,7 @@ import {
   Network,
   PanelRightClose,
   PanelRightOpen,
+  Paperclip,
   Pause,
   Pencil,
   Pin,
@@ -108,6 +112,8 @@ const ICONS = {
   'chevron-down': ChevronDown,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
+  'chevrons-down': ChevronsDown,
+  'chevrons-up': ChevronsUp,
   circle: Circle,
   'circle-alert': CircleAlert,
   // A newer version of swcode, to install.
@@ -128,6 +134,8 @@ const ICONS = {
   // The branch a session's workspace is on.
   'git-branch': GitBranch,
   globe: Globe,
+  // The code's health: the analyses of its structure and functions.
+  'heart-pulse': HeartPulse,
   image: Image,
   // Where a session's git and project stand, as the header's info button opens.
   info: Info,
@@ -143,6 +151,7 @@ const ICONS = {
   network: Network,
   'panel-close': PanelRightClose,
   'panel-open': PanelRightOpen,
+  paperclip: Paperclip,
   pause: Pause,
   pencil: Pencil,
   pin: Pin,

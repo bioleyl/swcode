@@ -20,7 +20,7 @@ import styles from './sc-project-schedules.css?inline';
 import type { Project, ProjectSchedule, ScheduleEvery } from '../../../../shared/protocol/project.schema';
 
 const NOTE =
-  'Sessions this project starts by itself: each on its prompt, every hour, day or week at its time (the daemon’s own), with what the project’s new sessions start with. A time that passed while swcode was off runs once when it is back.';
+  'Sessions this project starts by itself, at the daemon’s time; a time missed while swcode was off runs once.';
 const NONE = 'No schedule yet.';
 const PROMPT_PLACEHOLDER = 'Run the tests and fix what fails';
 

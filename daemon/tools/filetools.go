@@ -149,11 +149,12 @@ var writeTool = Define(Spec[writeInput]{
 			verb = "Wrote"
 		}
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(input.Content), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(input.Content), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
 			written := fmt.Sprintf("%s %s (%s).", verb, label, linesLabel(lineCount(input.Content)))
-			return Outcome{Display: diff, OK: true, Output: written + afterEdit(ctx, tc, path, []byte(input.Content))}
+			output := written + afterEdit(ctx, tc, path, []byte(input.Content)) + architectureNote(ctx, tc, fileChange{path: path, before: before, after: input.Content})
+			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},
 	Description: "Writes a whole file: creates it, or replaces it after you read it. To change part of a file, use edit instead.",
@@ -210,10 +211,11 @@ var editTool = Define(Spec[editInput]{
 		label := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
 		diff := diffDisplay(FileDiff(label, before, edit.Text))
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(edit.Text), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(edit.Text), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
-			return Outcome{Display: diff, OK: true, Output: editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text))}
+			output := editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text)) + architectureNote(ctx, tc, fileChange{path: path, before: before, after: edit.Text})
+			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},
 	Description: "Replaces exact text in a file you read: oldString must appear once, unless replaceAll is set. Prefer it to write for changes.",

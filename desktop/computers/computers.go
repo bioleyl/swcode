@@ -185,7 +185,7 @@ func nameOf(address string) string {
 
 // check asks the daemon's status with a token: whether that swcode takes it.
 func check(ctx context.Context, client *http.Client, address, token string) error {
-	status, _, err := call(ctx, client, http.MethodGet, address+protocol.EndpointStatus, token, nil)
+	status, _, err := call(ctx, client, computerRequest{method: http.MethodGet, target: address + protocol.EndpointStatus, token: token})
 	if err != nil {
 		return err
 	}
@@ -215,19 +215,27 @@ func Answers(ctx context.Context, client *http.Client, address string) bool {
 	return response.StatusCode == http.StatusOK
 }
 
-func call(ctx context.Context, client *http.Client, method, target, token string, body []byte) (int, []byte, error) {
+// computerRequest is one call to another computer's swcode: its method and address, the token to send, and its body.
+type computerRequest struct {
+	method string
+	target string
+	token  string
+	body   []byte
+}
+
+func call(ctx context.Context, client *http.Client, request computerRequest) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerLimit)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+	asked, err := http.NewRequestWithContext(ctx, request.method, request.target, bytes.NewReader(request.body))
 	if err != nil {
 		return 0, nil, err
 	}
-	if token != "" {
-		request.Header.Set(bearerHeader, protocol.BearerPrefix+token)
+	if request.token != "" {
+		asked.Header.Set(bearerHeader, protocol.BearerPrefix+request.token)
 	}
-	response, err := client.Do(request)
+	response, err := client.Do(asked)
 	if err != nil {
-		return 0, nil, fmt.Errorf(unreachable, request.URL.Host)
+		return 0, nil, fmt.Errorf(unreachable, asked.URL.Host)
 	}
 	defer response.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(response.Body, maxAnswer))

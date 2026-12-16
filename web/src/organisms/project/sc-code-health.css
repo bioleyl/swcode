@@ -1,0 +1,207 @@
+:host {
+  display: block;
+}
+
+/* The switch that turns the checks on, with one line on what they are. */
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-1);
+  margin-bottom: var(--jl-space-5);
+}
+
+.note {
+  margin: 0;
+  color: var(--jl-muted);
+  font-size: var(--jl-font-sm);
+}
+
+/* The figures: what to decide on, what was accepted, what is read, and when the code was read. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--jl-space-3);
+  margin-bottom: var(--jl-space-6);
+}
+
+.read {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--jl-space-2);
+  padding: var(--jl-space-3) var(--jl-space-4);
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-md);
+}
+
+.when {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-sm);
+}
+
+.analyses-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jl-space-3);
+  margin-bottom: var(--jl-space-3);
+}
+
+.analyses-head h2 {
+  margin: 0;
+  font-size: var(--jl-font-lg);
+}
+
+.count-note {
+  margin-left: auto;
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+}
+
+/* The four groups in two columns where there is room, each stacked under the one before: a grid row as tall as its
+   longest group left a hole under the short ones. */
+.groups {
+  columns: 2 420px;
+  column-gap: var(--jl-space-4);
+  margin-bottom: var(--jl-space-6);
+}
+
+.group {
+  overflow: hidden;
+  margin-bottom: var(--jl-space-4);
+  break-inside: avoid;
+  border: 1px solid var(--jl-line);
+  border-radius: var(--jl-radius-md);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  padding: var(--jl-space-2) var(--jl-space-4);
+  background: var(--jl-surface-2);
+}
+
+.group-head h3 {
+  margin: 0;
+  font-size: var(--jl-font-sm);
+}
+
+.group-on {
+  margin-left: auto;
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+}
+
+/* One analysis: switch and name, what it finds, then its thresholds at the end. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jl-space-1) var(--jl-space-3);
+  min-height: 52px;
+  padding: var(--jl-space-1) var(--jl-space-4);
+  border-top: 1px solid var(--jl-line);
+}
+
+/* The switch with its name, and what the analysis finds right after the name, not halfway across the row. */
+.name {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: var(--jl-space-2);
+  min-width: 0;
+}
+
+.rule {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* At the row's end; under the name when the column is too narrow for both, rather than squeezing the name. */
+.limits {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--jl-space-2);
+  margin-left: auto;
+}
+
+/* A threshold with its name over it, small and one word: the analysis's name already says what the row is about, and
+   its title says the whole of it. */
+.limit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100px;
+}
+
+.limit-name {
+  overflow: hidden;
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threshold {
+  width: 100%;
+}
+
+/* A problem the person accepted: what found it, what it says, why it was accepted, and the button that undoes it. */
+.accepted {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jl-space-3);
+}
+
+.accepted-problem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jl-space-3);
+}
+
+.stated {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rule-name {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.said {
+  overflow-wrap: break-word;
+  font-size: var(--jl-font-sm);
+}
+
+.reason {
+  overflow-wrap: break-word;
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+  font-style: italic;
+}
+
+.by {
+  color: var(--jl-muted);
+  font-size: var(--jl-font-xs);
+}
+
+.by.agent {
+  color: var(--jl-accent);
+  font-weight: 600;
+}
+
+/* A path in a Code health sentence: code that breaks after a slash (problemText's <wbr>), mid-name only when one name outgrows the line. */
+code.path {
+  font-family: var(--jl-font-mono);
+  font-size: 0.92em;
+  overflow-wrap: break-word;
+  word-break: normal;
+}

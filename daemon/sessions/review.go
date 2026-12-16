@@ -123,6 +123,48 @@ func clippedText(text string) string {
 	return string(said[:min(len(said), maxGitSaid)])
 }
 
+// reviewStatus reads what the review script said: the branch it is on, or why it had nothing to show.
+func reviewStatus(output string) (string, string) {
+	said := strings.Split(strings.TrimSpace(output), "\n")
+	switch strings.TrimSpace(said[0]) {
+	case reviewNoGit:
+		return "", noGitThere
+	case reviewNoRepo:
+		return "", noRepository
+	case reviewReady:
+	default:
+		return "", fmt.Sprintf(reviewFailed, clippedText(output))
+	}
+	if len(said) > 1 {
+		return strings.TrimSpace(said[1]), ""
+	}
+	return "", ""
+}
+
+// reviewedFolders are the two folders a review reads a file from: the workspace, and the scratch folder the review
+// script writes its list and the older sides in.
+type reviewedFolders struct {
+	workspace string
+	out       string
+}
+
+// reviewFile is one file of the review's list, as the person reads it: its diff, and false for a line the list does
+// not hold.
+func reviewFile(ctx context.Context, host hosts.Host, folders reviewedFolders, line string) (protocol.ToolDisplay, bool) {
+	parts := strings.SplitN(line, "\t", listFields)
+	if len(parts) != listFields {
+		return protocol.ToolDisplay{}, false
+	}
+	path := parts[2]
+	before, beforeShown := reviewSide(ctx, host, parts[0], host.Paths().Join(folders.out, parts[0]))
+	after, afterShown := reviewSide(ctx, host, parts[1], host.Paths().Resolve(folders.workspace, path))
+	diff := protocol.ToolDisplayDiff{Lines: []protocol.DiffLine{{Kind: protocol.DiffLineKindGap, Text: notShown}}, Path: path}
+	if beforeShown && afterShown {
+		diff = tools.FileDiff(path, before, after)
+	}
+	return protocol.ToolDisplay{Value: diff}, true
+}
+
 // Review is what the session's workspace has uncommitted, for the person to look at before they commit it. A refusal
 // is for a session that is not there or works in no folder; why git has nothing to show is the review's own problem.
 func (s *Service) Review(sessionID string) (Review, string) {
@@ -142,40 +184,21 @@ func (s *Service) Review(sessionID string) (Review, string) {
 	out := paths.Join(scratch, reviewFolder)
 	defer func() { _ = host.RemoveFolder(context.WithoutCancel(ctx), out) }()
 	result := host.Run(ctx, reviewScript(out), hosts.CommandOptions{Cwd: workspace, Timeout: reviewTimeout})
-	said := strings.Split(strings.TrimSpace(result.Output), "\n")
-	switch strings.TrimSpace(said[0]) {
-	case reviewNoGit:
-		review.Problem = noGitThere
-		return review, ""
-	case reviewNoRepo:
-		review.Problem = noRepository
-		return review, ""
-	case reviewReady:
-	default:
-		review.Problem = fmt.Sprintf(reviewFailed, clippedText(result.Output))
+	branch, problem := reviewStatus(result.Output)
+	if problem != "" {
+		review.Problem = problem
 		return review, ""
 	}
-	if len(said) > 1 {
-		review.Branch = strings.TrimSpace(said[1])
-	}
+	review.Branch = branch
 	list, err := host.ReadFile(ctx, paths.Join(out, reviewList))
 	if err != nil {
 		review.Problem = fmt.Sprintf(reviewFailed, err)
 		return review, ""
 	}
 	for _, line := range strings.Split(strings.TrimRight(string(list), "\n"), "\n") {
-		parts := strings.SplitN(line, "\t", listFields)
-		if len(parts) != listFields {
-			continue
+		if file, ok := reviewFile(ctx, host, reviewedFolders{workspace: workspace, out: out}, line); ok {
+			review.Files = append(review.Files, file)
 		}
-		path := parts[2]
-		before, beforeShown := reviewSide(ctx, host, parts[0], paths.Join(out, parts[0]))
-		after, afterShown := reviewSide(ctx, host, parts[1], paths.Resolve(workspace, path))
-		diff := protocol.ToolDisplayDiff{Lines: []protocol.DiffLine{{Kind: protocol.DiffLineKindGap, Text: notShown}}, Path: path}
-		if beforeShown && afterShown {
-			diff = tools.FileDiff(path, before, after)
-		}
-		review.Files = append(review.Files, protocol.ToolDisplay{Value: diff})
 	}
 	if count, err := host.ReadFile(ctx, paths.Join(out, reviewCount)); err == nil {
 		total, _ := strconv.Atoi(strings.TrimSpace(string(count)))

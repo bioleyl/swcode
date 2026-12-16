@@ -9,8 +9,8 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 ```
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="swcode in a project: the agent ran the tests it wrote, all four pass, and it sums up its fix; the projects and their sessions beside it" src="docs/screenshot-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-code-dark.png">
+  <img alt="swcode in a project: the agent ran the tests it wrote, all four pass, and it sums up its fix; the projects and their sessions beside it" src="docs/screenshot-code-light.png">
 </picture>
 
 ## Features
@@ -21,8 +21,10 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 - **Plans and questions**: for a task of several steps the agent keeps a plan you watch it work through; it asks you multiple-choice questions when a decision is yours, and a command that asks for a password (`sudo`, ssh) runs in a terminal of the app, where you type it while the agent waits for the result.
 - **Subagents**: the agent can spin up parallel explore subagents to search the codebase or the web while it keeps working, on a smaller model if you give them one. You define agents of your own too, with the tools you give them — writing and running commands included.
 - **Worktrees**: a session can work in a git worktree of its own, on a branch of its own beside the repository, so several sessions change the same project without stepping on each other.
+- **Workflows**: a team of agents drawn once in an editor (a PO, a developer, a reviewer…), each step a session of its own with its role, task and preset, handing a report to the next; a step can go several ways and loop back (Review sends the work to Dev until it holds), and the agent can propose one for you to confirm.
 - **Schedules**: a project starts a session on a prompt by itself, every hour, day or week, from its Config tab.
 - **Review and commit**: a session's Changes button shows what its folder has uncommitted, file by file, and commits it with your message.
+- **Code health**: swcode reads a project's code and its git history and tells you only what costs — files that keep changing together, files that use each other, hotspots, complex functions, the layers and dependencies you declare. Each edit tells the agent what it did to them; **Fix it** starts a session on a problem, **Accept** keeps it with your reason.
 - **Permissions**: choose how much the agent can do without asking — run everything, ask before commands, or ask for everything. A request is answered for this call, for the session, or for the project: its Config tab lists what its sessions do without asking.
 - **Trust**: a folder you add as a project speaks for itself only once you trust it: until then its `AGENTS.md` and its skills are kept from the agent, and its commands keep their sandbox.
 - **Sandbox**: on Linux (this computer, WSL, a server over SSH) the agent's commands run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox: they write only in the project, and your keys are not there. What must leave it asks first.
@@ -33,7 +35,7 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 - **Setup links**: a server such as Sevens gives a link to one of its projects; paste it in New project → From a link, or press its button on Windows, and swcode clones the project, has git keep your token and connects the project's MCP server.
 - **Evals**: a dozen small tasks in `evals/`, scored on success, steps, tokens and time against your own llm-server, to judge a change of prompt, tool or model (`npm run eval`).
 - **Slash commands**: `/new` starts a session with the same settings, `/compact` summarizes the conversation now, `/peek` asks the agent something beside its work without entering the conversation, `/help` lists them all.
-- **Composer**: paste or drop pictures for models that see them, dictate your message with the microphone (your browser's speech recognition), and queue messages while a turn runs. What you were typing is still there when you come back to a page.
+- **Composer**: paste, drop or pick pictures (the paperclip, which a phone opens on its camera and photos) for models that see them, dictate your message with the microphone (your browser's speech recognition), and queue messages while a turn runs. What you were typing is still there when you come back to a page.
 - **Models and presets**: several llm-servers and models side by side, presets that pick the main agent's model and the subagents', a thinking level per session, and a token economy mode that asks for shorter answers.
 - **Prompt cache**: each agent keeps its own llm-server slot, so a long conversation only processes what is new; the side panel shows how much of the prompt the cache served, and the model's speed.
 - **Restore points**: each turn keeps the files it changes as they were, to show what it changed and put it back — the files its tools wrote, and in a git repository those its commands changed too.
@@ -42,6 +44,7 @@ A coding agent for local models. It runs an LLM agent with file, terminal and we
 - **Markdown**: answers are drawn with highlighted code blocks, each copied with a press, tables, quotes and nested lists.
 - **Web app**: follow what the agent does in real time, answer its questions, approve commands, chat with it. Works on desktop and phone, in light or dark.
 - **Phones**: open swcode's address on a phone (Settings → Phone shows it as a QR code), then run `swcode pair <number>` here with the number its page shows, and follow and steer your sessions from it, on your network or over a tailnet (one press has Tailscale serve swcode over HTTPS). swcode installs on the phone as an app, notifies it when a session waits for you or its turn ends (Web Push, over HTTPS), and a browser or the phone app adds other computers' swcode the same way, by a number.
+- **Every computer, one app**: run swcode on each machine that has a model or a project; the Windows app, a browser or the phone app pairs them all by a number and switches between them, each with its own LLM servers, projects and sessions, and a colour that tints the app. The Windows app notifies you of every computer it knows.
 - **Remote projects**: work on projects over SSH or in WSL without moving the daemon.
 - **Windows desktop app**: the daemon inside a window, in the Start menu and the tray, for projects in Windows or in WSL; it pairs other computers' swcode and switches between them.
 - **Updates**: swcode looks for new releases and, on a computer, offers to install them.
@@ -170,7 +173,7 @@ A command that needs more (a `git push` over ssh, an install outside the project
 
 ### MCP servers
 
-The agent of a Code session also has the tools of its project's [MCP](https://modelcontextprotocol.io) servers. They are added, changed and removed in the project's Config → MCP servers tab, which lists them with where each stands (starting, ready with its tools, or failed and why) and starts them all again on a press. A server is one of two kinds, as servers' documentation gives them:
+The agent of a Code session also has the tools of its project's [MCP](https://modelcontextprotocol.io) servers. They are added, changed and removed in the project's Config → MCP servers, which lists them with where each stands (starting, ready with its tools, or failed and why) and starts them all again on a press. A server is one of two kinds, as servers' documentation gives them:
 
 - a **program** (a command, its arguments one a line, its environment as `NAME=value` lines), which swcode starts **on the project's host, in the project's folder**: this computer, a WSL distribution or a machine over SSH, so a project in WSL runs `npx` there and needs nothing installed on Windows;
 - an **address** (`https://…`, its headers as `Name: value` lines), reached over HTTP from the computer swcode runs on.
@@ -196,6 +199,28 @@ Everything happens on the project's host. A link can only name paths on its own 
 ```
 
 `POST <link>/token { machine }` gives `{ "secret": "…" }` once, git's password and the MCP server's bearer token; `POST <link>/done { machine }` says the project is set up, and `connected` then names the machine. A refusal is `{ "message": "…" }`, shown as it is.
+
+### Code health
+
+A project's **Code health** tab reads its code (Go, JavaScript/TypeScript, Python, Rust, Java, C, C++, C#, Ruby and PHP) and, in a git repository, its history, and finds a problem only where something costs. Which folder uses which is shown as a map, never as a problem by itself.
+
+| Analysis | What it finds | On at first |
+| --- | --- | --- |
+| Files that change together | Two files in different folders that change in the same commit most of the time (5 commits, 70% of the one that changes less), though neither only uses the other | yes |
+| Files that use each other | Files that import each other, directly or through others, types included; with the import whose removal breaks the circle best | yes |
+| Hotspots | A file that changes often (8 commits) and makes many decisions (20); one no test reaches asks for a test first | yes |
+| Layers | An import against the order of the layers you declare | yes |
+| Forbidden dependencies | A folder reaching into one you forbade | yes |
+| Complex functions | A function making more than 15 decisions | yes |
+| Long functions | Over 40 lines | no |
+| Many parameters | Over 4 | no |
+| Deep nesting | Over 3 nested blocks | no |
+| Clones | Functions holding the same code (10 lines, 80 tokens) | no |
+| Knowledge concentration | A file one author made 80% of the 10 or more commits of | no |
+
+The preset (Recommended, Strict, Custom) turns them on and off, and every threshold above is changed per project beside its analysis. Layers are written one per line, the first the layer that uses no other, the folders of a layer by commas; forbidden dependencies are `from -> to` lines. Tests, test helpers and generated files (a first line saying so, in any language) are left out.
+
+The agent reads the report with its `codehealth` tool, and asks it why a problem is there: the imports that join two files and the latest commits that changed them. After each `edit` or `write` it is told what that edit brought or fixed, and an edit that only moved a problem is told so, to undo it or tell you rather than chase it; a turn that changed files is read again, and what it brought shows in the conversation. It is asked to fix what is small and in the code it is writing, tell you the rest, and stop when the count stops going down. A false positive is accepted with a reason — by you, or by the agent with `acceptproblem`, which the Accepted problems list marks. **Fix it** starts a session on a problem. The report and your decisions are kept in `~/.swcode/architecture/`, never in the project, and the tab's switch turns it all off for the project: the agent then neither has the tools nor hears of it.
 
 ### swcode-base
 

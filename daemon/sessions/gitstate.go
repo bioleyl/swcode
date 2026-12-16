@@ -41,7 +41,8 @@ var gitStateScript = strings.Join([]string{
 	`git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo ` + reviewNoRepo + `; exit 0; }`,
 	`echo ` + reviewReady,
 	`if name=$(git symbolic-ref --short -q HEAD); then echo "` + stateBranch + ` $name"; else echo "` + stateDetached + ` $(git rev-parse --short HEAD 2>/dev/null)"; fi`,
-	`echo "` + stateChanged + ` $(git -c core.fsmonitor=false status --porcelain=v1 --no-renames -- . | wc -l)"`,
+	// Files are counted as the review lists them: each file of a new folder, and no repository inside this one.
+	`echo "` + stateChanged + ` $(git -c core.fsmonitor=false status --porcelain=v1 --no-renames --untracked-files=all -- . | grep -cvE '/"?$')"`,
 	`counts=$(git rev-list --left-right --count '@{upstream}...HEAD' 2>/dev/null) && echo "` + stateUpstream + ` $counts"`,
 	`exit 0`,
 }, "\n")

@@ -306,6 +306,34 @@ describe('pictures', () => {
     expect(await overflow(page)).toBe(0);
   });
 
+  it('are chosen with the paperclip on a phone, which can neither paste nor drop one', async () => {
+    // A 1 × 1 red PNG, as a phone's photo picker would hand it.
+    const RedDot = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const rig = await start({ replies: [{ text: 'A red dot.' }], vision: true });
+    const page = await rig.browser.newPage({ hasTouch: true, isMobile: true, viewport: PHONE });
+    await page.goto(rig.link);
+    await tab(page, 'New').click();
+    await settle(page);
+    await page.locator('home-page textarea').waitFor();
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('home-page sc-composer .attach').tap();
+    const picker = await chooser;
+    expect(picker.isMultiple()).toBe(true);
+    await picker.setFiles({ buffer: RedDot, mimeType: 'image/png', name: 'photo.png' });
+    await page.locator('home-page sc-composer .thumb img').waitFor();
+
+    await page.locator('home-page textarea').fill('What is this?');
+    await page.locator('home-page sc-composer .send').tap();
+    await page.getByText('A red dot.').waitFor();
+    expect(rig.events().find((event) => event.kind === 'userMessage')).toMatchObject({
+      pictures: [{ height: 1, type: 'image/jpeg', width: 1 }],
+    });
+    expect(await overflow(page)).toBe(0);
+  });
+
   it('say so when the model does not see them', async () => {
     const rig = await start({ replies: [] });
     const page = await rig.browser.newPage({ viewport: PHONE });

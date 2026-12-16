@@ -17,6 +17,7 @@ import { daemon, daemonBus } from '../../services/daemon';
 import { daemonState, daemonStatusBus } from '../../services/daemon-status';
 import { presetChoices, presetsBus } from '../../services/presets';
 import {
+  architectureBus,
   decideArchitecture,
   fixArchitectureProblem,
   keptArchitecture,
@@ -25,7 +26,7 @@ import {
 import { allProjects, askForProject, findProject, projectListBus } from '../../services/project-list';
 import { foundSkills, projectSkillsBus, readProjectSkills } from '../../services/project-skills';
 import { allSessions, sessionListBus } from '../../services/session-list';
-import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelOpen } from '../../services/side-panel';
+import { SIDE_PANEL_NARROW, setSidePanelOpen, sidePanelChoice } from '../../services/side-panel';
 import { workflowsBus, workflowsFor } from '../../services/workflows';
 import styles from './home-page.css?inline';
 
@@ -134,6 +135,16 @@ export class HomePage extends ScElement {
 
   onConnect(): void {
     const composer = this._refs.composer;
+    this.wireComposer(composer);
+    this.wirePanel();
+    this.watchPanelWidth();
+    this.wireBuses();
+    this.renderProjects();
+    composer.focusText();
+  }
+
+  /** What the composer says, and what it changes of the session to start. */
+  private wireComposer(composer: ScComposer): void {
     composer.events.register('send', (draft) => this.start(draft));
     composer.events.register('mode', (mode) => this.pick({ mode }));
     composer.events.register('thinking', (thinking) => this.pick({ thinking }));
@@ -149,14 +160,21 @@ export class HomePage extends ScElement {
       this._chosen = value;
       this.renderChoices();
     });
-    this.wirePanel();
-    this.watchPanelWidth();
+  }
+
+  /** What the page redraws when the daemon, a project, a session, a preset or a workflow changes, and a refused send. */
+  private wireBuses(): void {
     this.onBus(daemonStatusBus, 'changed', () => this.renderProjects());
     this.onBus(projectListBus, 'changed', () => this.renderProjects());
     this.onBus(sessionListBus, 'changed', () => this.renderProjects());
     this.onBus(presetsBus, 'changed', () => this.renderProjects());
     this.onBus(workflowsBus, 'changed', () => this.renderChoices());
     this.onBus(projectSkillsBus, 'changed', () => this.renderSkills());
+    this.onBus(architectureBus, 'changed', (projectId) => {
+      if (this.chosenProject()?.id === projectId) {
+        this.showArchitecture(keptArchitecture(projectId));
+      }
+    });
     this.onBus(daemonBus, 'message', (message) => {
       if (message.type !== 'problem') {
         return;
@@ -168,8 +186,6 @@ export class HomePage extends ScElement {
         this._sent = undefined;
       }
     });
-    this.renderProjects();
-    composer.focusText();
   }
 
   /** Creates the session and starts it on the message; the app opens it once the daemon made it. */
@@ -302,16 +318,16 @@ export class HomePage extends ScElement {
         fixArchitectureProblem(project, problem);
       }
     });
-    panel.events.register('acceptProblem', (problemId) => void this.acceptProblem(problemId));
+    panel.events.register('acceptProblem', (accepted) => void this.acceptProblem(accepted));
   }
 
-  /** Keeps a problem of the chosen project's structure accepted, and shows it as it now stands. */
-  private async acceptProblem(problemId: string): Promise<void> {
+  /** Keeps a problem of the chosen project's structure accepted with its reason, and shows it as it now stands. */
+  private async acceptProblem({ id, reason }: { id: string; reason: string }): Promise<void> {
     const project = this.chosenProject();
     if (project === undefined) {
       return;
     }
-    const view = await decideArchitecture(project.id, problemId, 'agreed');
+    const view = await decideArchitecture(project.id, id, 'accepted', reason);
     if (view !== undefined) {
       this.showArchitecture(view);
     }
@@ -363,7 +379,7 @@ export class HomePage extends ScElement {
       drawer.open.get() ? drawer.close() : drawer.show();
       return;
     }
-    this.showPanel(!sidePanelOpen());
+    this.showPanel(!(sidePanelChoice() ?? false));
   }
 
   /** The panel stands beside a wide page and slides over a narrow one, from its button. */
@@ -371,13 +387,13 @@ export class HomePage extends ScElement {
     const query = window.matchMedia(SIDE_PANEL_NARROW);
     this._panelNarrow = query.matches;
     this.placePanel();
-    this.renderPanel(sidePanelOpen());
+    this.renderPanel(sidePanelChoice() ?? false);
     query.addEventListener(
       'change',
       (event) => {
         this._panelNarrow = event.matches;
         this.placePanel();
-        this.renderPanel(sidePanelOpen());
+        this.renderPanel(sidePanelChoice() ?? false);
       },
       { signal: this.killSignal }
     );

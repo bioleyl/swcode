@@ -79,35 +79,35 @@ func (s *Service) prepare(ctx context.Context, session *live) (prepared, error) 
 	}
 	untrusted := s.deps.Untrusted != nil && s.deps.Untrusted(meta.projectFolder(), meta.Host)
 	where := place{
-		host: host, platform: platform, sandbox: s.sandboxFor(ctx, session, meta, host, scratch, untrusted), scratch: scratch,
+		host: host, platform: platform, scratch: scratch, untrusted: untrusted,
 		skills: s.deps.Skills.PortFor(catalog.Place{
 			Host: host, Off: s.deps.SkillsOff(meta.projectFolder(), meta.Host), PersonalOnly: untrusted, Workspace: meta.Workspace,
 		}),
-		untrusted:    untrusted,
 		architecture: s.deps.ArchitectureOff == nil || !s.deps.ArchitectureOff(meta.projectFolder(), meta.Host),
 		agents:       agentsOf(host, meta.Workspace, untrusted),
 	}
+	where.sandbox = s.sandboxFor(ctx, session, meta, where)
 	if s.deps.ServerTools != nil {
 		where.serverTools = s.deps.ServerTools(ctx, meta.projectFolder(), meta.Host)
 	}
 	return prepared{
-		main: main, setup: s.setupFor(session, meta, main, where, main.Vision, limit), subagent: subagent, subagents: limit, where: where,
+		main: main, setup: s.setupFor(setupRequest{session: session, meta: meta, main: main, where: where, limit: limit}), subagent: subagent, subagents: limit, where: where,
 	}, nil
 }
 
 // sandboxFor is where the session's commands run: in a sandbox, when its host can make one and neither the daemon
 // nor the session's project turned it off; nil otherwise, and they run as the person does. A folder that is not
 // trusted keeps its sandbox whatever its project says.
-func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, host hosts.Host, scratch string, untrusted bool) *hosts.Sandbox {
-	turnedOff := !untrusted && s.deps.SandboxOff != nil && s.deps.SandboxOff(meta.projectFolder(), meta.Host)
+func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, where place) *hosts.Sandbox {
+	turnedOff := !where.untrusted && s.deps.SandboxOff != nil && s.deps.SandboxOff(meta.projectFolder(), meta.Host)
 	if s.deps.Sandboxes == nil || turnedOff {
 		return nil
 	}
-	state := s.deps.Sandboxes.Of(ctx, hosts.Key(meta.Host), host)
+	state := s.deps.Sandboxes.Of(ctx, hosts.Key(meta.Host), where.host)
 	if !state.Available {
 		return nil
 	}
-	sandbox := &hosts.Sandbox{Host: state, Scratch: s.realPath(ctx, session, host, scratch), Workspace: s.realPath(ctx, session, host, meta.Workspace)}
+	sandbox := &hosts.Sandbox{Host: state, Scratch: s.realPath(ctx, session, where.host, where.scratch), Workspace: s.realPath(ctx, session, where.host, meta.Workspace)}
 	if hosts.IsLocal(meta.Host) {
 		sandbox.Hidden = s.deps.SandboxHidden
 	}
@@ -116,7 +116,7 @@ func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, host
 	}
 	// A worktree commits into its repository's own .git folder, which is elsewhere: it is opened, but for what git
 	// runs by itself later.
-	if common := s.commonGitFolder(ctx, session, host, meta); common != "" {
+	if common := s.commonGitFolder(ctx, session, where.host, meta); common != "" {
 		sandbox.Writable = []string{common}
 		sandbox.Kept = hosts.KeptInGitFolder(common)
 	}
@@ -162,34 +162,50 @@ func (s *Service) runTurnIn(ctx context.Context, session *live, turn *runningTur
 	s.checkArchitecture(session, ready, turn)
 }
 
-// remindedEvery is how many turns of the session come between two of one and the same problem: a problem the person
-// leaves alone is told of again once this many have come after the one that named it, so it is not forgotten.
-const remindedEvery = 5
+// toldFindings is how many of the problems a turn brought its warning names: the architecture tool lists the rest.
+const toldFindings = 10
+
+// firstOf is the first items of a list, at most limit of them.
+func firstOf[T any](items []T, limit int) []T {
+	if len(items) > limit {
+		return items[:limit]
+	}
+	return items
+}
+
+// architectureSaved tells the pages that the session's folder kept its structure anew; nil when nobody listens.
+func (s *Service) architectureSaved(session *live) func() {
+	if s.deps.ArchitectureSaved == nil {
+		return nil
+	}
+	path, host := session.meta.Workspace, session.meta.Host
+	return func() { s.deps.ArchitectureSaved(path, host) }
+}
 
 // checkArchitecture reads the project's structure again once a turn that changed files ended, and tells the person
-// of what the analyses found that they have not decided of. Nothing of a chat, of a project that turned the
-// architecture off, or of a turn that changed no file.
-//
-// A problem the session has already told them of is not told of again until remindedEvery turns that changed files
-// have come after it: the code changes around it, but the person's answer to it does not.
+// and the model what the turn brought: the problems the analyses find now that they did not find before it, and that
+// nobody decided on. Nothing of a chat, of a project that turned the architecture off, of a turn that changed no file,
+// or of a project whose structure was never kept, since nothing then says what was there before. A change made by
+// hand during the turn counts as the turn's.
 //
 // It runs beside the session's own work, on a context that outlives the turn: the scan reads every source file of
-// the project, which takes as long as the project is, and the turn is over by then whatever it finds.
+// the project, which takes as long as the project is, and the turn is over by then whatever it finds. The model reads
+// the event at its next turn.
 func (s *Service) checkArchitecture(session *live, ready prepared, turn *runningTurn) {
 	if len(turn.changed) == 0 || !ready.where.architecture || ready.where.host == nil || session.meta.Workspace == "" {
 		return
 	}
-	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace}
+	store := architecture.Store{Host: ready.where.host, Workspace: session.meta.Workspace, Folder: s.deps.ArchitectureFolder, Place: session.meta.Host, Saved: s.architectureSaved(session)}
 	now := s.deps.Now()
 	ctx, stop := context.WithCancel(context.Background())
 	s.mu.Lock()
-	warned, changed := warnedOf(session.events)
 	session.stopScan = stop
 	s.mu.Unlock()
 	s.turns.Add(1)
 	go func() {
 		defer s.turns.Done()
 		defer stop()
+		before, had := store.Load(ctx)
 		kept, err := store.Read(ctx, now)
 		if err != nil {
 			// A scan stopped because its session went says nothing: its folder is gone, and no one is told.
@@ -198,44 +214,39 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 			}
 			return
 		}
-		findings := []protocol.ArchitectureFinding{}
-		for _, problem := range kept.Undecided() {
-			if last, seen := warned[problem.ID]; seen && changed-last <= remindedEvery {
-				continue
-			}
-			findings = append(findings, protocol.ArchitectureFinding{
-				ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
-			})
-		}
-		if len(findings) == 0 {
+		if !had {
 			return
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		// A session deleted while its structure was read keeps no event: its file is gone for good.
-		if _, still := s.sessions[session.meta.ID]; !still {
-			return
-		}
-		s.record(session, protocol.SessionEventArchitectureChecked{Findings: findings})
+		s.recordFindings(session, kept.NewSince(before))
 	}()
 }
 
-// warnedOf is, for each problem the session's warnings named, the number of the turn that last named it, counted in
-// the turns that changed files — the ones a scan ran after. A problem none of them named is new to this session.
-func warnedOf(events []protocol.SessionEvent) (map[string]int, int) {
-	warned := map[string]int{}
-	changed := 0
-	for _, event := range events {
-		switch value := event.Value.(type) {
-		case protocol.SessionEventArchitectureChecked:
-			for _, finding := range value.Findings {
-				warned[finding.ID] = changed
-			}
-		case protocol.SessionEventCheckpointSaved:
-			changed++
-		}
+// recordFindings tells the session's page the problems the scan brought, the first few: none when it brought none.
+func (s *Service) recordFindings(session *live, found []architecture.Problem) {
+	findings := []protocol.ArchitectureFinding{}
+	for _, problem := range firstOf(found, toldFindings) {
+		findings = append(findings, protocol.ArchitectureFinding{
+			ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
+		})
 	}
-	return warned, changed
+	if len(findings) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A session deleted while its structure was read keeps no event: its file is gone for good.
+	if _, still := s.sessions[session.meta.ID]; !still {
+		return
+	}
+	s.record(session, protocol.SessionEventArchitectureChecked{Findings: findings})
+}
+
+// architectureTurnOf is what a turn tells the model of the architecture; nil where the project does not read it.
+func architectureTurnOf(reads bool) *tools.ArchitectureTurn {
+	if !reads {
+		return nil
+	}
+	return tools.NewArchitectureTurn()
 }
 
 // keepFilesOf takes the restore point of a coding turn, and works through a host that keeps each file before it is
@@ -290,6 +301,7 @@ func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place
 	}
 	if !where.architecture {
 		box = box.Without(protocol.ToolNameArchitecture)
+		box = box.Without(protocol.ToolNameAcceptproblem)
 	}
 	if len(where.serverTools) == 0 {
 		return box
@@ -297,29 +309,40 @@ func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place
 	return box.With(where.serverTools)
 }
 
-func (s *Service) setupFor(session *live, meta Meta, main llm.Choice, where place, sees bool, limit *protocol.SubagentLimit) agent.Setup {
+// setupRequest is what a session's agent setup is made of: its session and project, its model, where it works, and
+// the preset's subagent limit.
+type setupRequest struct {
+	session *live
+	meta    Meta
+	main    llm.Choice
+	where   place
+	limit   *protocol.SubagentLimit
+}
+
+func (s *Service) setupFor(request setupRequest) agent.Setup {
+	sees := request.main.Vision
 	return agent.Setup{
-		Agent:         llmIdentity(meta, main),
-		ContextTokens: main.ContextTokens,
+		Agent:         llmIdentity(request.meta, request.main),
+		ContextTokens: request.main.ContextTokens,
 		MaxSteps:      s.deps.MaxSteps,
 		Model:         s.deps.Model,
 		NewID:         s.deps.NewID,
-		Pictures:      &agent.PictureView{Folder: s.picturesFolderOf(session), Seen: sees},
-		LoadSkill:     where.skills.Load,
+		Pictures:      &agent.PictureView{Folder: s.picturesFolderOf(request.session), Seen: sees},
+		LoadSkill:     request.where.skills.Load,
 		Notes: func(ctx context.Context) []protocol.ProjectNote {
 			// The notes of a folder that is not trusted are its own words, not the person's.
-			if where.untrusted {
+			if request.where.untrusted {
 				return nil
 			}
-			return notes.Find(ctx, where.host, meta.Workspace)
+			return notes.Find(ctx, request.where.host, request.meta.Workspace)
 		},
-		Skills: where.skills.List,
-		Agents: toldAgents(where, limit),
-		SystemPrompt: agent.SystemPrompt(meta.Workspace, where.scratch, where.platform, agent.Servers{
-			Browser: s.deps.Browser != nil && sees, Images: s.deps.ImageURL != "", Sandbox: where.sandbox != nil,
-			Architecture: where.architecture,
-		}, limit),
-		Tools: s.toolsFor(limit, meta, where),
+		Skills: request.where.skills.List,
+		Agents: toldAgents(request.where, request.limit),
+		SystemPrompt: agent.SystemPrompt(agent.Place{Workspace: request.meta.Workspace, Scratch: request.where.scratch, Platform: request.where.platform}, agent.Servers{
+			Browser: s.deps.Browser != nil && sees, Images: s.deps.ImageURL != "", Sandbox: request.where.sandbox != nil,
+			Architecture: request.where.architecture,
+		}, request.limit),
+		Tools: s.toolsFor(request.limit, request.meta, request.where),
 	}
 }
 
@@ -360,35 +383,49 @@ func (s *Service) hostFor(session *live, turn *runningTurn, ready prepared, sees
 		Host:      where.host,
 		HostRef:   session.meta.Host,
 		AfterEdit: s.afterEditOf(session),
-		InTerminal: func(callID string, terminal protocol.Terminal) func(asks bool) {
-			s.mu.Lock()
-			s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})
-			s.mu.Unlock()
-			return func(asks bool) { s.asksInTerminal(turn, asks) }
-		},
-		ShowOutput: func(callID, text string) {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			s.publish(protocol.ServerMessage{Value: protocol.ServerMessageToolOutput{CallID: callID, SessionID: session.meta.ID, Text: text}})
-		},
-		Images:          s.imagesFor(session),
-		Jobs:            &sessionJobs{host: where.host, service: s, session: session},
-		ProjectFolder:   session.meta.projectFolder(),
-		ProposeWorkflow: s.deps.ProposeWorkflow,
-		ReadFiles:       session.readFiles,
-		Sandbox:         where.sandbox,
-		Scratch:         where.scratch,
-		Browser:         s.browserFor(session),
-		Screenshots:     s.screenshotsFor(session, main, sees),
-		Skills:          where.skills,
-		Subagents:       subagents{limit: ready.subagents, service: s, session: session, subagent: subagent, where: where},
-		Terminals:       s.deps.Terminals,
-		SessionID:       session.meta.ID,
-		Todos:           s.todosOf(session),
-		Web:             s.webFor(subagent),
-		Workspace:       session.meta.Workspace,
+		// Only the main agent's edits are told of what they bring: a subagent outlives the turn and keeps no decision.
+		Architecture:       architectureTurnOf(where.architecture),
+		ArchitectureFolder: s.deps.ArchitectureFolder,
+		ArchitectureSaved:  s.architectureSaved(session),
+		InTerminal:         s.inTerminalOf(session, turn),
+		ShowOutput:         s.outputShowerOf(session),
+		Images:             s.imagesFor(session),
+		Jobs:               &sessionJobs{host: where.host, service: s, session: session},
+		ProjectFolder:      session.meta.projectFolder(),
+		ProposeWorkflow:    s.deps.ProposeWorkflow,
+		ReadFiles:          session.readFiles,
+		Sandbox:            where.sandbox,
+		Scratch:            where.scratch,
+		Browser:            s.browserFor(session),
+		Screenshots:        s.screenshotsFor(session, main, sees),
+		Skills:             where.skills,
+		Subagents:          subagents{limit: ready.subagents, service: s, session: session, subagent: subagent, where: where},
+		Terminals:          s.deps.Terminals,
+		SessionID:          session.meta.ID,
+		Todos:              s.todosOf(session),
+		Web:                s.webFor(subagent),
+		Workspace:          session.meta.Workspace,
 	}
 	return host
+}
+
+// inTerminalOf is what a tool that opens a terminal records, and what its call is told when the person types in it.
+func (s *Service) inTerminalOf(session *live, turn *runningTurn) func(callID string, terminal protocol.Terminal) func(asks bool) {
+	return func(callID string, terminal protocol.Terminal) func(asks bool) {
+		s.mu.Lock()
+		s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})
+		s.mu.Unlock()
+		return func(asks bool) { s.asksInTerminal(turn, asks) }
+	}
+}
+
+// outputShowerOf is what a tool that shows output as it comes publishes to the session's page.
+func (s *Service) outputShowerOf(session *live) func(callID, text string) {
+	return func(callID, text string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.publish(protocol.ServerMessage{Value: protocol.ServerMessageToolOutput{CallID: callID, SessionID: session.meta.ID, Text: text}})
+	}
 }
 
 // afterEditOf is the command the session's project runs after each edit, as its settings say now; none for a

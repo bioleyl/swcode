@@ -23,6 +23,10 @@ export const projectPath = (id: string): string => `/projects/${encodeURICompone
 /** A tab of the project's page: its sessions, the config of its new sessions, or its skills. */
 export const projectTabPath = (id: string, tab: string): string => `${projectPath(id)}/${encodeURIComponent(tab)}`;
 
+/** A section of a project tab's page: the Config tab's schedules, say. */
+export const projectSectionPath = (id: string, tab: string, section: string): string =>
+  `${projectTabPath(id, tab)}/${encodeURIComponent(section)}`;
+
 export const HOME_PATH = '/';
 
 export const NEW_SESSION_PATH = '/new';

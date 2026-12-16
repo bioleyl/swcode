@@ -44,6 +44,9 @@ type terminal struct {
 	info    protocol.Terminal
 	process *hosts.Terminal
 	running bool
+	// closing: the terminal is being closed, which ends its command; a wait then says it closed, whatever the shell
+	// prints of the command's end before it goes.
+	closing bool
 	buffer  []byte
 	// printed is how much it printed in all, what the scrollback dropped included: where a command's output starts.
 	printed int
@@ -332,6 +335,9 @@ func (s *Service) Rename(id, title string) string {
 func (s *Service) Close(id string) {
 	s.mu.Lock()
 	t, ok := s.terminals[id]
+	if ok {
+		t.closing = true
+	}
 	delete(s.terminals, id)
 	for index, each := range s.order {
 		if each == id {
@@ -409,6 +415,7 @@ func (s *Service) CloseAll() {
 	s.mu.Lock()
 	all := make([]*hosts.Terminal, 0, len(s.order))
 	for _, id := range s.order {
+		s.terminals[id].closing = true
 		all = append(all, s.terminals[id].process)
 	}
 	s.terminals, s.order = map[string]*terminal{}, nil

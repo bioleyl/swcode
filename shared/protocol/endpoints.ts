@@ -18,6 +18,9 @@ export const ENDPOINTS = {
   // GET ?project=<id>: the project's MCP servers and where each stands, started if they were not; POST reaches
   // them all again.
   mcp: '/api/mcp',
+  // GET /api/mockups/<session>: the UI proposals the agent drew, newest first; GET /api/mockups/<session>/<name>
+  // shows one, its scripts held back; DELETE removes one from the workspace.
+  mockups: '/api/mockups',
   // GET the llm-servers and the presets, with their keys; PUT them all, in use at once.
   models: '/api/models',
   // POST a pairing number, without a token: the app that shows it gets a token of its own. Open to anyone, the number

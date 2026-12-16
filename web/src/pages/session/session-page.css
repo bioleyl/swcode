@@ -29,9 +29,13 @@
 }
 
 /* In the drawer the panel has its own room already: no second edge, no second padding. */
+/* In the drawer the panel is the drawer's body: no ground, edge or scrollbar room of its own. */
 .panel-drawer sc-side-panel {
   padding: 0;
   border-left: 0;
+  background: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
 }
 
 /* The header and the run above the conversation: one row of the column, so the conversation keeps its own. */
@@ -58,13 +62,92 @@ sc-title {
   flex: 0 1 auto;
 }
 
+/*
+ * The project before the title: its mark and its name, a link back to it; it gives way before the title does, down to
+ * its mark, which never passes its edge onto the title.
+ */
+.crumb {
+  display: flex;
+  flex: 0 100 auto;
+  align-items: center;
+  gap: var(--jl-space-2);
+  --crumb-mark: 22px;
+  min-width: var(--crumb-mark);
+  overflow: hidden;
+  color: var(--jl-text-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crumb:hover {
+  color: var(--jl-accent);
+}
+
+.crumb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumb-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--crumb-mark);
+  height: var(--crumb-mark);
+  border-radius: var(--jl-radius-xs);
+  background: var(--mark-color, var(--jl-accent));
+  color: #fff;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.crumb-separator {
+  flex: none;
+  margin: 0 calc(-1 * var(--jl-space-2));
+  color: var(--jl-faint);
+}
+
 header jl-button,
+.context-chip,
 .status {
   flex: none;
 }
 
 .delete {
   margin-left: auto;
+}
+
+/* How full the context is, while the panel is closed: a small ring and its share, which open the panel. */
+.context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--jl-control-sm);
+  padding: 0 var(--jl-space-2);
+  border: 0;
+  border-radius: var(--jl-radius-sm);
+  background: none;
+  color: var(--jl-muted);
+  font: inherit;
+  font-size: var(--jl-font-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.context-chip:hover {
+  background: var(--jl-surface-2);
+  color: var(--jl-text);
+}
+
+.context-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--jl-focus-ring);
+}
+
+.header-ring {
+  --track: var(--jl-line-strong);
 }
 
 :host([panel-closed]) {
@@ -108,5 +191,13 @@ jl-alert {
   header {
     gap: var(--jl-space-2);
     padding: var(--jl-space-2) var(--jl-space-3);
+  }
+
+  /* A phone's header keeps the title and its state: the project and the details are a tap away elsewhere. */
+  .crumb,
+  .crumb-separator,
+  .info,
+  .context-chip {
+    display: none;
   }
 }

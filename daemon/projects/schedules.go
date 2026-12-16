@@ -139,10 +139,10 @@ func (s *Service) changeSchedule(projectID, scheduleID string, change func(*prot
 
 // AddSchedule has the project start a session by itself on a prompt, every hour, day or week at a time, from now on:
 // a time already past today is not made up for.
-func (s *Service) AddSchedule(projectID, prompt string, every protocol.ScheduleEvery, at string, weekday int) string {
+func (s *Service) AddSchedule(asked protocol.ClientMessageAddProjectSchedule) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == projectID })
+	index := slices.IndexFunc(s.projects, func(project protocol.Project) bool { return project.ID == asked.ProjectID })
 	if index < 0 {
 		return unknownProject
 	}
@@ -150,7 +150,8 @@ func (s *Service) AddSchedule(projectID, prompt string, every protocol.ScheduleE
 		return tooManySchedules
 	}
 	schedule := protocol.ProjectSchedule{
-		At: at, Every: every, ID: s.deps.NewID(), On: true, Prompt: prompt, Since: protocol.Timestamp(s.deps.Now()), Weekday: weekday,
+		At: asked.At, Every: asked.Every, ID: s.deps.NewID(), On: true,
+		Prompt: asked.Prompt, Since: protocol.Timestamp(s.deps.Now()), Weekday: asked.Weekday,
 	}
 	projects := append([]protocol.Project{}, s.projects...)
 	projects[index].Schedules = append(slices.Clone(projects[index].Schedules), schedule)

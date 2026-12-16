@@ -143,6 +143,119 @@ const programOf = (part: string): string | undefined => {
 
 const isDefined = (value: string | undefined): value is string => value !== undefined;
 
+/** One reading of a command: the statements found, the one being read, and the quote it is in. */
+class StatementReader {
+  private _statements: string[] = [];
+  private _current = '';
+  private _quote: string | undefined;
+
+  /** The statements of the command, or undefined when it does more than a list of programs can tell. */
+  read(command: string): string[] | undefined {
+    for (let index = 0; index < command.length; index += 1) {
+      const skip = this._step(command, index);
+      if (skip === undefined) {
+        return undefined;
+      }
+      index += skip;
+    }
+    if (this._quote !== undefined) {
+      return undefined;
+    }
+    this._flush();
+    return this._statements;
+  }
+
+  /** Reads one character, and answers how many characters after it belong to it too. */
+  private _step(command: string, index: number): number | undefined {
+    const char = command[index] ?? '';
+    if (this._quote === SINGLE_QUOTE) {
+      this._inSingle(char);
+      return 0;
+    }
+    if (this._quote === DOUBLE_QUOTE) {
+      return this._inDouble(char, command[index + 1]);
+    }
+    return this._plain(command, index);
+  }
+
+  private _inSingle(char: string): void {
+    if (char === SINGLE_QUOTE) {
+      this._quote = undefined;
+    } else {
+      this._current += char;
+    }
+  }
+
+  private _inDouble(char: string, next: string | undefined): number | undefined {
+    if (char === DOUBLE_QUOTE) {
+      this._quote = undefined;
+      return 0;
+    }
+    if (char === BACKSLASH && next !== undefined) {
+      this._current += next;
+      return 1;
+    }
+    if (char === '`' || (char === '$' && next === '(')) {
+      return undefined;
+    }
+    this._current += char;
+    return 0;
+  }
+
+  private _plain(command: string, index: number): number | undefined {
+    const char = command[index] ?? '';
+    const next = command[index + 1];
+    if (char === SINGLE_QUOTE || char === DOUBLE_QUOTE) {
+      this._quote = char;
+      return 0;
+    }
+    if (char === BACKSLASH && next !== undefined) {
+      this._current += next;
+      return 1;
+    }
+    if (this._refused(command, index, char, next)) {
+      return undefined;
+    }
+    return this._separated(char, next);
+  }
+
+  /** Whether what follows this character runs more than a list of programs can tell. */
+  private _refused(command: string, index: number, char: string, next: string | undefined): boolean {
+    if (char === '$' && next !== undefined && AFTER_DOLLAR.has(next)) {
+      return true;
+    }
+    if (char === COMMENT && (index === 0 || WORD_BREAKS.has(command[index - 1] ?? ''))) {
+      return true;
+    }
+    return OPAQUE_MARKS.has(char);
+  }
+
+  /** Reads a separator, which ends a statement, and answers how many characters after it belong to it too. */
+  private _separated(char: string, next: string | undefined): number | undefined {
+    if (char === ';' || char === '|') {
+      this._flush();
+      return 0;
+    }
+    if (char === '&') {
+      if (next !== '&') {
+        return undefined;
+      }
+      this._flush();
+      return 1;
+    }
+    this._current += char;
+    return 0;
+  }
+
+  private _flush(): void {
+    const part = this._current.trim();
+    if (part !== '') {
+      this._statements.push(part);
+    }
+    this._current = '';
+  }
+}
+
 /**
  * The statements of a command, split at its separators (`;`, `|`, `&&`, `||`) and not inside its quotes, or
  * `undefined` when the command does more than a list of programs can tell: a substitution the shell runs (not one in
@@ -151,70 +264,7 @@ const isDefined = (value: string | undefined): value is string => value !== unde
  * two: bash's `$'…'` (where `\'` does not end it) and a `#` comment (where a quote is no quote) would make this
  * reading and the shell's differ on where a quote ends, so a command with either is not known.
  */
-const statementsOf = (command: string): string[] | undefined => {
-  const statements: string[] = [];
-  let current = '';
-  let quote: string | undefined;
-  const flush = (): void => {
-    const part = current.trim();
-    if (part !== '') {
-      statements.push(part);
-    }
-    current = '';
-  };
-  for (let index = 0; index < command.length; index += 1) {
-    const char = command[index] ?? '';
-    const next = command[index + 1];
-    if (quote === SINGLE_QUOTE) {
-      if (char === SINGLE_QUOTE) {
-        quote = undefined;
-      } else {
-        current += char;
-      }
-      continue;
-    }
-    if (quote === DOUBLE_QUOTE) {
-      if (char === DOUBLE_QUOTE) {
-        quote = undefined;
-      } else if (char === BACKSLASH && next !== undefined) {
-        index += 1;
-        current += next;
-      } else if (char === '`' || (char === '$' && next === '(')) {
-        return undefined;
-      } else {
-        current += char;
-      }
-      continue;
-    }
-    if (char === SINGLE_QUOTE || char === DOUBLE_QUOTE) {
-      quote = char;
-    } else if (char === BACKSLASH && next !== undefined) {
-      index += 1;
-      current += next;
-    } else if (char === ';' || char === '|') {
-      flush();
-    } else if (char === '&') {
-      if (next !== '&') {
-        return undefined;
-      }
-      index += 1;
-      flush();
-    } else if (char === '$' && next !== undefined && AFTER_DOLLAR.has(next)) {
-      return undefined;
-    } else if (char === COMMENT && (index === 0 || WORD_BREAKS.has(command[index - 1] ?? ''))) {
-      return undefined;
-    } else if (OPAQUE_MARKS.has(char)) {
-      return undefined;
-    } else {
-      current += char;
-    }
-  }
-  if (quote !== undefined) {
-    return undefined;
-  }
-  flush();
-  return statements;
-};
+const statementsOf = (command: string): string[] | undefined => new StatementReader().read(command);
 
 /**
  * The programs a shell command runs, one per statement (`npm test && git status` gives npm and git), or `undefined`

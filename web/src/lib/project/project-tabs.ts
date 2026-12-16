@@ -1,7 +1,7 @@
 import type { IconName } from '../../types/icons.types';
 
 /** A project page's tabs, in the order it shows them. */
-export const PROJECT_TABS = ['sessions', 'todos', 'config', 'skills'] as const;
+export const PROJECT_TABS = ['sessions', 'todos', 'health', 'skills', 'config'] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 export const DEFAULT_PROJECT_TAB: ProjectTab = 'sessions';
@@ -9,6 +9,7 @@ export const DEFAULT_PROJECT_TAB: ProjectTab = 'sessions';
 /** How each tab shows: a new tab does not compile until it is here. */
 export const PROJECT_TAB_LABELS: Readonly<Record<ProjectTab, { label: string; icon: IconName }>> = {
   config: { icon: 'sliders-horizontal', label: 'Config' },
+  health: { icon: 'heart-pulse', label: 'Code health' },
   sessions: { icon: 'terminal', label: 'Sessions' },
   skills: { icon: 'book-open', label: 'Skills' },
   todos: { icon: 'list-checks', label: 'Todos' },
@@ -18,29 +19,32 @@ export const isProjectTab = (value: string | null | undefined): value is Project
   PROJECT_TABS.some((tab) => tab === value);
 
 /**
- * The Config tab's own tabs, in the order it shows them: the defaults, what the project may do, its MCP servers, its
- * structure, its schedules, its notices.
+ * The Config tab's sections, in the order its one page shows them; each has its address
+ * (`/projects/:id/config/<section>`), which scrolls to it.
  */
-export const CONFIG_TABS = [
-  'defaults',
-  'permissions',
+export const CONFIG_SECTIONS = [
+  'sessions',
+  'after-edit',
+  'look',
+  'trust',
+  'allowed',
   'mcp',
-  'architecture',
   'schedules',
   'notifications',
 ] as const;
-export type ConfigTab = (typeof CONFIG_TABS)[number];
+export type ConfigSection = (typeof CONFIG_SECTIONS)[number];
 
-/** How each of Config's tabs shows: a new one does not compile until it is here. */
-export const CONFIG_TAB_LABELS: Readonly<Record<ConfigTab, { label: string; icon: IconName }>> = {
-  architecture: { icon: 'network', label: 'Architecture' },
-  defaults: { icon: 'sliders-horizontal', label: 'Defaults' },
-  mcp: { icon: 'plug', label: 'MCP servers' },
-  notifications: { icon: 'bell', label: 'Notifications' },
-  permissions: { icon: 'shield', label: 'Permissions' },
-  schedules: { icon: 'refresh', label: 'Schedules' },
+/** What each section's outline entry says: a new one does not compile until it is here. */
+export const CONFIG_SECTION_LABELS: Readonly<Record<ConfigSection, string>> = {
+  'after-edit': 'After each edit',
+  allowed: 'Allowed without asking',
+  look: 'In the nav',
+  mcp: 'MCP servers',
+  notifications: 'Notifications',
+  schedules: 'Schedules',
+  sessions: 'New sessions',
+  trust: 'Trust and sandbox',
 };
 
-/** Where the project's MCP servers show: read, which starts them, only while there. */
-export const CONFIG_PROJECT_TAB: ProjectTab = 'config';
-export const MCP_CONFIG_TAB: ConfigTab = 'mcp';
+export const isConfigSection = (value: string | null | undefined): value is ConfigSection =>
+  CONFIG_SECTIONS.some((section) => section === value);

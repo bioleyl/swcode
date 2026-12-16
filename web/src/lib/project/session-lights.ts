@@ -84,3 +84,45 @@ export const sessionLight = (
 /** A project's light: the first of its sessions' in `SESSION_LIGHTS`' order, seen when it has none. */
 export const projectLight = (lights: readonly SessionLight[]): SessionLight =>
   SESSION_LIGHTS.find((light) => lights.includes(light)) ?? 'seen';
+
+/** What each light says in words, beside its colour: a seen session says nothing. */
+export const LIGHT_LABELS: Readonly<Record<SessionLight, string>> = {
+  done: 'Done, not seen',
+  seen: '',
+  waiting: 'Needs you',
+  working: 'Working',
+};
+
+/** The lights of what goes on now: the person is waited for, work goes on, or a result waits to be seen. */
+export const NOW_LIGHTS: ReadonlySet<SessionLight> = new Set(['waiting', 'working', 'done']);
+
+const lightRank = (light: SessionLight): number => SESSION_LIGHTS.indexOf(light);
+
+/**
+ * What is going on now, across projects: the sessions that wait for the person, then those at work, then those done
+ * since they last saw them, each group in the order given (the daemon lists the newest first). A workflow's step
+ * sessions are its run's, which shows instead.
+ */
+export function nowSessions(
+  sessions: readonly SessionSummary[],
+  seen: Readonly<Record<string, string>>
+): SessionSummary[] {
+  const lit = sessions
+    .filter((session) => session.workflowStepId === undefined)
+    .map((session) => ({ light: sessionLight(session, seen[session.id]), session }))
+    .filter(({ light }) => NOW_LIGHTS.has(light));
+  return lit
+    .sort((first, second) => lightRank(first.light) - lightRank(second.light))
+    .map(({ session }) => session);
+}
+
+/**
+ * The session to show next of those that need the person, after the one shown: the next waiting one, round to the
+ * first; none when nothing waits but the one shown.
+ */
+export function nextNeedingYou(now: readonly SessionSummary[], shownId: string): SessionSummary | undefined {
+  const waiting = now.filter((session) => liveStatus(session) === 'waiting');
+  const shown = waiting.findIndex((session) => session.id === shownId);
+  const next = waiting[(shown + 1) % Math.max(waiting.length, 1)];
+  return next?.id === shownId ? undefined : next;
+}

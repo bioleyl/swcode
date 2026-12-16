@@ -52,13 +52,17 @@ const DEFAULT_PORT = '4500';
 // a value of its own on the page.
 const DEFAULT_CHOICE = 'default';
 const SECRET_TYPE = 'password';
+const NUMBER_TYPE = 'number';
+// A number is a few digits: its field is short.
+const SHORT_CLASS = 'short';
 // The settings of the topics and tabs the page's form holds, saved together: the others save as they change.
 const FORM_SETTINGS: readonly SettingName[] = SETTING_SECTIONS.flatMap((section) => section.names);
 const FILE_PANES: ReadonlySet<string> = new Set(SETTING_SECTIONS.map((section) => section.pane));
 
 const toChoice = (value: string): string => (value === '' ? DEFAULT_CHOICE : value);
 const fromChoice = (value: string): string => (value === DEFAULT_CHOICE ? '' : value);
-const choiceOf = (option: SettingOption): SelectOption => ({ label: option.label, value: option.value });
+// The option for the default carries the page's own value for it, the one the select is set to.
+const choiceOf = (option: SettingOption): SelectOption => ({ label: option.label, value: toChoice(option.value) });
 
 // How each kind of control is made.
 const CONTROLS: {
@@ -67,13 +71,16 @@ const CONTROLS: {
   choice: (control) => createElement(JlSelect, { props: { options: control.options.map(choiceOf) } }),
   text: (control) =>
     createElement(JlInput, {
+      attrs: { class: control.number ? SHORT_CLASS : '' },
       props: {
         autocomplete: 'off',
         placeholder: control.placeholder,
-        type: control.secret ? SECRET_TYPE : 'text',
+        type: control.secret ? SECRET_TYPE : textType(control),
       },
     }),
 };
+
+const textType = (control: { number?: boolean }): 'number' | 'text' => (control.number ? NUMBER_TYPE : 'text');
 
 const controlFrom = <Kind extends SettingControl['kind']>(
   kind: Kind,
@@ -156,7 +163,7 @@ export class SettingsPage extends ScElement {
         heading="Settings"
         description="How this swcode works, by topic. A setting set in the environment cannot change here."
         appName={APP_NAME}>
-        <JlButton slot="actions" class="save" variant="primary" label="Save" />
+        <JlButton slot="actions" class="save" variant="primary" label="Save" disabled />
         <JlAlert hidden />
         <JlTabs label="Topics">{SETTINGS_TOPICS.map((topic) => this.panelNode(topic))}</JlTabs>
       </JlPage>
@@ -197,7 +204,7 @@ export class SettingsPage extends ScElement {
   /** The Models topic: its llm-servers, its picture server, its presets and how much the agents think. */
   private modelsNode(): Node {
     return (
-      <JlTabs class="model-tabs" label="Models" value={SOURCES_SETTINGS_TAB}>
+      <JlTabs class="model-tabs" label="Models" value={SOURCES_SETTINGS_TAB} variant="pill">
         {MODEL_SETTINGS_TABS.map((tab) =>
           this.tabNode(tab, MODEL_SETTINGS_TAB_LABELS[tab], this._modelTabNodes[tab]())
         )}
@@ -208,7 +215,7 @@ export class SettingsPage extends ScElement {
   /** The Network topic: the SSH hosts, and how swcode listens. */
   private networkNode(): Node {
     return (
-      <JlTabs class="network-tabs" label="Network" value={NETWORK_SETTINGS_TABS[0]}>
+      <JlTabs class="network-tabs" label="Network" value={NETWORK_SETTINGS_TABS[0]} variant="pill">
         {NETWORK_SETTINGS_TABS.map((tab) =>
           this.tabNode(tab, NETWORK_SETTINGS_TAB_LABELS[tab], this._networkTabNodes[tab]())
         )}
@@ -285,23 +292,28 @@ export class SettingsPage extends ScElement {
   }
 
   private sectionNode(section: SettingSection): Node {
-    return (
-      <section>
-        <h2>{section.title}</h2>
-        {section.names.map((name) => this.fieldNode(name))}
-      </section>
-    );
+    return <section aria-label={section.title}>{section.names.map((name) => this.fieldNode(name))}</section>;
   }
 
   private fieldNode(name: SettingName): Node {
     const field = SETTING_FIELDS[name];
     const control = controlOf(field.control);
     control.id = `setting-${name}`;
+    if (control instanceof JlInput) {
+      control.events.register('input', () => this.changed(true));
+    } else {
+      control.events.register('change', () => this.changed(true));
+    }
     this._controls.set(name, control);
     const node = createElement(JlField, { props: { hint: field.hint, label: field.label } });
     node.append(control);
     this._fields.set(name, node);
     return node;
+  }
+
+  /** Save is offered once the form holds a change. */
+  private changed(changed: boolean): void {
+    this._refs.save.disabled.set(!changed);
   }
 
   private controlFor(name: SettingName): Control {
@@ -324,6 +336,7 @@ export class SettingsPage extends ScElement {
     for (const name of FORM_SETTINGS) {
       this.show(name, view);
     }
+    this.changed(false);
   }
 
   /** A setting's value; set in the environment, it cannot change here, and says so. */
@@ -380,6 +393,7 @@ export class SettingsPage extends ScElement {
       this.say(saved.problem, 'danger');
       return;
     }
+    this.changed(false);
     const port = values[PORT_SETTING] || DEFAULT_PORT;
     const before = this._view?.values[PORT_SETTING] || DEFAULT_PORT;
     if (port !== before) {
