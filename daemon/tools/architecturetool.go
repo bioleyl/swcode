@@ -51,7 +51,7 @@ var architectureTool = Define(Spec[architectureInput]{
 			}
 			kept := architecture.Keep(report, before, time.Now())
 			if id := strings.TrimSpace(input.Problem); id != "" {
-				return explained(ctx, store, kept, report, id)
+				return explained(ctx, store, kept, id)
 			}
 			relative := WorkspacePath(tc.Host.Paths(), tc.Workspace, target)
 			within := relative
@@ -86,12 +86,12 @@ var architectureTool = Define(Spec[architectureInput]{
 })
 
 // explained is one problem's explanation, from the imports the scan just read, the scan kept as any other.
-func explained(ctx context.Context, store architecture.Store, kept architecture.Kept, report architecture.Facts, id string) Outcome {
+func explained(ctx context.Context, store architecture.Store, kept architecture.Kept, id string) Outcome {
 	problem, found := kept.FindProblem(id)
 	if !found {
 		return Failure(fmt.Sprintf("There is no problem %q among what the project's analyses find now: call codehealth without a problem for the current ids.", id), "not found")
 	}
-	output := report.Explain(problem)
+	output := kept.Facts.Explain(problem)
 	if err := store.Save(ctx, kept); err != nil {
 		output += "\n[the structure could not be kept: " + err.Error() + "]"
 	}
@@ -199,19 +199,26 @@ func (t *ArchitectureTurn) note(change architecture.EditChange) string {
 	return architecture.EditText(change)
 }
 
+// fileChange is what an edit did to one file: the version the agent read, and the one it wrote.
+type fileChange struct {
+	path   string
+	before string
+	after  string
+}
+
 // architectureNote is what an edit's result tells the model of what the edit did to the problems: a function it
 // pushed past a threshold, an import that goes against the project's rules, and how many it fixed.
 // Nothing where the project does not read its architecture, or for a file outside the workspace.
-func architectureNote(ctx context.Context, tc *Context, path, before, after string) string {
+func architectureNote(ctx context.Context, tc *Context, change fileChange) string {
 	if tc.Architecture == nil || tc.Workspace == "" {
 		return ""
 	}
-	name := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
+	name := WorkspacePath(tc.Host.Paths(), tc.Workspace, change.path)
 	if strings.HasPrefix(name, "..") {
 		return ""
 	}
 	kept, _ := structureOf(tc).Load(ctx)
-	if text := tc.Architecture.note(kept.EditProblems(name, before, after)); text != "" {
+	if text := tc.Architecture.note(kept.EditProblems(name, change.before, change.after)); text != "" {
 		return "\n\n" + text
 	}
 	return ""

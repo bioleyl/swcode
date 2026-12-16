@@ -66,6 +66,7 @@ import type {
   DiffDisplay,
   SessionEvent,
   SessionEventKind,
+  SessionKind,
   SessionSummary,
 } from '../../../../shared/protocol/session.schema';
 import type { PromptDraft } from '../../types/composer.types';
@@ -1039,6 +1040,19 @@ export class SessionPage extends ScElement {
 
   private renderSummary(): void {
     const session = findSession(this._sessionId);
+    const kind = session?.kind ?? 'code';
+    this.renderSessionHead(session, kind);
+    this.renderSessionComposer(session, kind);
+    this.renderSessionLive(session);
+    if (sidePanelChoice() === undefined) {
+      this.renderPanel(this.panelWanted());
+    }
+    this.noteSeen();
+    document.title = session ? `${session.title} · swcode` : 'swcode';
+  }
+
+  /** The session's title, status and crumb, the queued messages and pins, and what only a coding session has. */
+  private renderSessionHead(session: SessionSummary | undefined, kind: SessionKind): void {
     this._refs.title.value.set(session?.title ?? NOT_FOUND);
     this._refs.title.fixed.set(session === undefined);
     this._refs.panelDrawer.heading.set(session?.title ?? 'Session');
@@ -1051,7 +1065,6 @@ export class SessionPage extends ScElement {
     const pins = session?.pins ?? [];
     this._refs.panel.pins.set(pins);
     this._refs.conversation.pinned.set(pins.map((pin) => pin.id));
-    const kind = session?.kind ?? 'code';
     // A chat works in no folder: it has nothing to review, and no git or project to say of.
     const coding = session !== undefined && kind === 'code';
     this._refs.infoOpen.hidden = !coding;
@@ -1061,6 +1074,10 @@ export class SessionPage extends ScElement {
     if (!this._gitAsked) {
       this.askGit();
     }
+  }
+
+  /** The composer's workspace, kind, settings and tools, and the run it may control. */
+  private renderSessionComposer(session: SessionSummary | undefined, kind: SessionKind): void {
     this._refs.conversation.workspace.set(session?.workspace ?? '');
     this._refs.composer.kind.set(kind);
     this._refs.composer.commands.set([...SESSION_COMMANDS[kind]]);
@@ -1078,17 +1095,16 @@ export class SessionPage extends ScElement {
     this._refs.composer.hidden = runController;
     this._refs.workflowRun.runId.set(runController ? (session?.workflowRunId ?? '') : '');
     this.renderDaemon();
+  }
+
+  /** What the session is doing now, shown by its composer, its plan and its side panel. */
+  private renderSessionLive(session: SessionSummary | undefined): void {
     const live = session ? liveStatus(session) : 'idle';
     this._refs.composer.working.set(live !== 'idle');
     this._refs.composer.background.set((session?.subagents ?? 0) > 0);
     this._refs.plan.working.set((session?.status ?? 'idle') !== 'idle');
     this._refs.panel.status.set(session?.status ?? 'idle');
     this._refs.arcade.status.set(live);
-    if (sidePanelChoice() === undefined) {
-      this.renderPanel(this.panelWanted());
-    }
-    this.noteSeen();
-    document.title = session ? `${session.title} · swcode` : 'swcode';
   }
 
   /**

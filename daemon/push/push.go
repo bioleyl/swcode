@@ -314,55 +314,82 @@ func (s *Service) token(endpoint string) (string, error) {
 	return signed + "." + part(signature), nil
 }
 
+// messageKeys are the keys of one message's record, and what the browser reads its header with: the salt, and the
+// sender's public key.
+type messageKeys struct {
+	key    []byte
+	nonce  []byte
+	salt   []byte
+	sender []byte
+}
+
+// keysOf agrees a secret with the browser, for this message alone, and makes its record keys.
+func keysOf(keys Keys) (messageKeys, error) {
+	point, err := base64.RawURLEncoding.DecodeString(keys.P256dh)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	secret, err := base64.RawURLEncoding.DecodeString(keys.Auth)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	theirs, err := ecdh.P256().NewPublicKey(point)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	ours, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	shared, err := ours.ECDH(theirs)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	salt := make([]byte, saltLength)
+	if _, err := rand.Read(salt); err != nil {
+		return messageKeys{}, err
+	}
+	sender := ours.PublicKey().Bytes()
+	key, nonce, err := RecordKeys(shared, secret, point, sender, salt)
+	if err != nil {
+		return messageKeys{}, err
+	}
+	return messageKeys{key: key, nonce: nonce, salt: salt, sender: sender}, nil
+}
+
+// recordSealer is the aes128gcm cipher one record is sealed with.
+func recordSealer(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// recordHeader is the header a browser reads a record's salt, size and sender from.
+func recordHeader(salt, sender []byte) []byte {
+	header := make([]byte, 0, saltLength+4+1+len(sender))
+	header = append(header, salt...)
+	header = binary.BigEndian.AppendUint32(header, recordSize)
+	header = append(header, byte(len(sender)))
+	return append(header, sender...)
+}
+
 // Encrypt writes a message for one browser, as RFC 8291 says: a key made for this message alone agrees on a secret
 // with the browser's, the browser's own secret mixed in, and the text goes as one aes128gcm record.
 func Encrypt(keys Keys, payload []byte) ([]byte, error) {
 	if len(payload) > maxPayload {
 		return nil, errors.New("the message is too long for a push")
 	}
-	point, err := base64.RawURLEncoding.DecodeString(keys.P256dh)
+	message, err := keysOf(keys)
 	if err != nil {
 		return nil, err
 	}
-	secret, err := base64.RawURLEncoding.DecodeString(keys.Auth)
+	sealer, err := recordSealer(message.key)
 	if err != nil {
 		return nil, err
 	}
-	theirs, err := ecdh.P256().NewPublicKey(point)
-	if err != nil {
-		return nil, err
-	}
-	ours, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	shared, err := ours.ECDH(theirs)
-	if err != nil {
-		return nil, err
-	}
-	salt := make([]byte, saltLength)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, err
-	}
-	sender := ours.PublicKey().Bytes()
-	key, nonce, err := RecordKeys(shared, secret, point, sender, salt)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	sealer, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	header := make([]byte, 0, saltLength+4+1+len(sender))
-	header = append(header, salt...)
-	header = binary.BigEndian.AppendUint32(header, recordSize)
-	header = append(header, byte(len(sender)))
-	header = append(header, sender...)
-	return sealer.Seal(header, nonce, append(slices.Clone(payload), lastRecord), nil), nil
+	return sealer.Seal(recordHeader(message.salt, message.sender), message.nonce, append(slices.Clone(payload), lastRecord), nil), nil
 }
 
 // RecordKeys are the key and the nonce of a message's record, from the secret both sides agreed on, the browser's

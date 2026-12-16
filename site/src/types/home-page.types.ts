@@ -1,4 +1,4 @@
-import type { FeatureId } from '../pages/features/features-page.constants';
+import type { FeatureId } from './features-page.types';
 
 /** A card with an icon, a title and a short text. */
 export interface IconCard {

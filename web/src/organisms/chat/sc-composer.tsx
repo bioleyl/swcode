@@ -279,6 +279,13 @@ export class ScComposer extends ScElement {
   }
 
   onConnect(): void {
+    this.wireActions();
+    this.wireChoices();
+    this.renderChoices();
+  }
+
+  /** What the field, its buttons and its lists do: send, stop, dictate, the command list, and a picture in. */
+  private wireActions(): void {
     this._refs.send.events.register('press', () => this.submit());
     this._refs.stop.events.register('press', () => this.events.emit('stop'));
     this._refs.play.events.register('press', () => this.events.emit('play'));
@@ -302,7 +309,10 @@ export class ScComposer extends ScElement {
     // A phone can neither paste nor drop a picture: the paperclip opens its own picker, its camera or its photos.
     this._refs.attach.events.register('press', () => this._refs.picker.click());
     this.on(this._refs.picker, 'change', () => this.picked());
-    // A choice picked in the panel: shown at once, and said to the page, which tells the daemon.
+  }
+
+  /** What the choices panel says: each choice shown at once, and said to the page, which tells the daemon. */
+  private wireChoices(): void {
     this._refs.choices.events.register('preset', (preset) => {
       this.preset.set(preset);
       this.events.emit('preset', preset);
@@ -326,7 +336,6 @@ export class ScComposer extends ScElement {
     });
     this.onBus(presetsBus, 'changed', () => this.renderChoices());
     this._refs.choicesPopover.events.register('open', () => this.sizeChoicesPanel());
-    this.renderChoices();
   }
 
   onDisconnect(): void {

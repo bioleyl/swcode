@@ -77,38 +77,38 @@ func (s *Service) prepare(ctx context.Context, session *live) (prepared, error) 
 	}
 	untrusted := s.deps.Untrusted != nil && s.deps.Untrusted(meta.projectFolder(), meta.Host)
 	where := place{
-		host: host, platform: platform, sandbox: s.sandboxFor(ctx, session, meta, host, scratch, untrusted), scratch: scratch,
+		host: host, platform: platform, scratch: scratch, untrusted: untrusted,
 		skills: s.deps.Skills.PortFor(catalog.Place{
 			Host: host, Off: s.deps.SkillsOff(meta.projectFolder(), meta.Host), PersonalOnly: untrusted, Workspace: meta.Workspace,
 		}),
-		untrusted:    untrusted,
 		architecture: s.deps.ArchitectureOff == nil || !s.deps.ArchitectureOff(meta.projectFolder(), meta.Host),
 		agents:       agentsOf(host, meta.Workspace, untrusted),
 	}
+	where.sandbox = s.sandboxFor(ctx, session, meta, where)
 	return prepared{
-		main: main, setup: s.setupFor(session, meta, main, where, main.Vision, limit), subagent: subagent, subagents: limit, where: where,
+		main: main, setup: s.setupFor(setupRequest{session: session, meta: meta, main: main, where: where, limit: limit}), subagent: subagent, subagents: limit, where: where,
 	}, nil
 }
 
 // sandboxFor is where the session's commands run: in a sandbox, when its host can make one and neither the daemon
 // nor the session's project turned it off; nil otherwise, and they run as the person does. A folder that is not
 // trusted keeps its sandbox whatever its project says.
-func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, host hosts.Host, scratch string, untrusted bool) *hosts.Sandbox {
-	turnedOff := !untrusted && s.deps.SandboxOff != nil && s.deps.SandboxOff(meta.projectFolder(), meta.Host)
+func (s *Service) sandboxFor(ctx context.Context, session *live, meta Meta, where place) *hosts.Sandbox {
+	turnedOff := !where.untrusted && s.deps.SandboxOff != nil && s.deps.SandboxOff(meta.projectFolder(), meta.Host)
 	if s.deps.Sandboxes == nil || turnedOff {
 		return nil
 	}
-	state := s.deps.Sandboxes.Of(ctx, hosts.Key(meta.Host), host)
+	state := s.deps.Sandboxes.Of(ctx, hosts.Key(meta.Host), where.host)
 	if !state.Available {
 		return nil
 	}
-	sandbox := &hosts.Sandbox{Host: state, Scratch: s.realPath(ctx, session, host, scratch), Workspace: s.realPath(ctx, session, host, meta.Workspace)}
+	sandbox := &hosts.Sandbox{Host: state, Scratch: s.realPath(ctx, session, where.host, where.scratch), Workspace: s.realPath(ctx, session, where.host, meta.Workspace)}
 	if hosts.IsLocal(meta.Host) {
 		sandbox.Hidden = s.deps.SandboxHidden
 	}
 	// A worktree commits into its repository's own .git folder, which is elsewhere: it is opened, but for what git
 	// runs by itself later.
-	if common := s.commonGitFolder(ctx, session, host, meta); common != "" {
+	if common := s.commonGitFolder(ctx, session, where.host, meta); common != "" {
 		sandbox.Writable = []string{common}
 		sandbox.Kept = hosts.KeptInGitFolder(common)
 	}
@@ -209,23 +209,28 @@ func (s *Service) checkArchitecture(session *live, ready prepared, turn *running
 		if !had {
 			return
 		}
-		findings := []protocol.ArchitectureFinding{}
-		for _, problem := range firstOf(kept.NewSince(before), toldFindings) {
-			findings = append(findings, protocol.ArchitectureFinding{
-				ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
-			})
-		}
-		if len(findings) == 0 {
-			return
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		// A session deleted while its structure was read keeps no event: its file is gone for good.
-		if _, still := s.sessions[session.meta.ID]; !still {
-			return
-		}
-		s.record(session, protocol.SessionEventArchitectureChecked{Findings: findings})
+		s.recordFindings(session, kept.NewSince(before))
 	}()
+}
+
+// recordFindings tells the session's page the problems the scan brought, the first few: none when it brought none.
+func (s *Service) recordFindings(session *live, found []architecture.Problem) {
+	findings := []protocol.ArchitectureFinding{}
+	for _, problem := range firstOf(found, toldFindings) {
+		findings = append(findings, protocol.ArchitectureFinding{
+			ID: problem.ID, Label: architecture.Label(problem.Rule), Said: problem.Said, Suggest: problem.Suggest,
+		})
+	}
+	if len(findings) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A session deleted while its structure was read keeps no event: its file is gone for good.
+	if _, still := s.sessions[session.meta.ID]; !still {
+		return
+	}
+	s.record(session, protocol.SessionEventArchitectureChecked{Findings: findings})
 }
 
 // architectureTurnOf is what a turn tells the model of the architecture; nil where the project does not read it.
@@ -296,29 +301,40 @@ func (s *Service) toolsFor(limit *protocol.SubagentLimit, meta Meta, where place
 	return box.With(s.deps.ServerTools())
 }
 
-func (s *Service) setupFor(session *live, meta Meta, main llm.Choice, where place, sees bool, limit *protocol.SubagentLimit) agent.Setup {
+// setupRequest is what a session's agent setup is made of: its session and project, its model, where it works, and
+// the preset's subagent limit.
+type setupRequest struct {
+	session *live
+	meta    Meta
+	main    llm.Choice
+	where   place
+	limit   *protocol.SubagentLimit
+}
+
+func (s *Service) setupFor(request setupRequest) agent.Setup {
+	sees := request.main.Vision
 	return agent.Setup{
-		Agent:         llmIdentity(meta, main),
-		ContextTokens: main.ContextTokens,
+		Agent:         llmIdentity(request.meta, request.main),
+		ContextTokens: request.main.ContextTokens,
 		MaxSteps:      s.deps.MaxSteps,
 		Model:         s.deps.Model,
 		NewID:         s.deps.NewID,
-		Pictures:      &agent.PictureView{Folder: s.picturesFolderOf(session), Seen: sees},
-		LoadSkill:     where.skills.Load,
+		Pictures:      &agent.PictureView{Folder: s.picturesFolderOf(request.session), Seen: sees},
+		LoadSkill:     request.where.skills.Load,
 		Notes: func(ctx context.Context) []protocol.ProjectNote {
 			// The notes of a folder that is not trusted are its own words, not the person's.
-			if where.untrusted {
+			if request.where.untrusted {
 				return nil
 			}
-			return notes.Find(ctx, where.host, meta.Workspace)
+			return notes.Find(ctx, request.where.host, request.meta.Workspace)
 		},
-		Skills: where.skills.List,
-		Agents: toldAgents(where, limit),
-		SystemPrompt: agent.SystemPrompt(meta.Workspace, where.scratch, where.platform, agent.Servers{
-			Browser: s.deps.Browser != nil && sees, Images: s.deps.ImageURL != "", Sandbox: where.sandbox != nil,
-			Architecture: where.architecture,
-		}, limit),
-		Tools: s.toolsFor(limit, meta, where),
+		Skills: request.where.skills.List,
+		Agents: toldAgents(request.where, request.limit),
+		SystemPrompt: agent.SystemPrompt(agent.Place{Workspace: request.meta.Workspace, Scratch: request.where.scratch, Platform: request.where.platform}, agent.Servers{
+			Browser: s.deps.Browser != nil && sees, Images: s.deps.ImageURL != "", Sandbox: request.where.sandbox != nil,
+			Architecture: request.where.architecture,
+		}, request.limit),
+		Tools: s.toolsFor(request.limit, request.meta, request.where),
 	}
 }
 
@@ -363,35 +379,45 @@ func (s *Service) hostFor(session *live, turn *runningTurn, ready prepared, sees
 		Architecture:       architectureTurnOf(where.architecture),
 		ArchitectureFolder: s.deps.ArchitectureFolder,
 		ArchitectureSaved:  s.architectureSaved(session),
-		InTerminal: func(callID string, terminal protocol.Terminal) func(asks bool) {
-			s.mu.Lock()
-			s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})
-			s.mu.Unlock()
-			return func(asks bool) { s.asksInTerminal(turn, asks) }
-		},
-		ShowOutput: func(callID, text string) {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			s.publish(protocol.ServerMessage{Value: protocol.ServerMessageToolOutput{CallID: callID, SessionID: session.meta.ID, Text: text}})
-		},
-		Images:          s.imagesFor(session),
-		Jobs:            &sessionJobs{host: where.host, service: s, session: session},
-		ProjectFolder:   session.meta.projectFolder(),
-		ProposeWorkflow: s.deps.ProposeWorkflow,
-		ReadFiles:       session.readFiles,
-		Sandbox:         where.sandbox,
-		Scratch:         where.scratch,
-		Browser:         s.browserFor(session),
-		Screenshots:     s.screenshotsFor(session, main, sees),
-		Skills:          where.skills,
-		Subagents:       subagents{limit: ready.subagents, service: s, session: session, subagent: subagent, where: where},
-		Terminals:       s.deps.Terminals,
-		SessionID:       session.meta.ID,
-		Todos:           s.todosOf(session),
-		Web:             s.webFor(subagent),
-		Workspace:       session.meta.Workspace,
+		InTerminal:         s.inTerminalOf(session, turn),
+		ShowOutput:         s.outputShowerOf(session),
+		Images:             s.imagesFor(session),
+		Jobs:               &sessionJobs{host: where.host, service: s, session: session},
+		ProjectFolder:      session.meta.projectFolder(),
+		ProposeWorkflow:    s.deps.ProposeWorkflow,
+		ReadFiles:          session.readFiles,
+		Sandbox:            where.sandbox,
+		Scratch:            where.scratch,
+		Browser:            s.browserFor(session),
+		Screenshots:        s.screenshotsFor(session, main, sees),
+		Skills:             where.skills,
+		Subagents:          subagents{limit: ready.subagents, service: s, session: session, subagent: subagent, where: where},
+		Terminals:          s.deps.Terminals,
+		SessionID:          session.meta.ID,
+		Todos:              s.todosOf(session),
+		Web:                s.webFor(subagent),
+		Workspace:          session.meta.Workspace,
 	}
 	return host
+}
+
+// inTerminalOf is what a tool that opens a terminal records, and what its call is told when the person types in it.
+func (s *Service) inTerminalOf(session *live, turn *runningTurn) func(callID string, terminal protocol.Terminal) func(asks bool) {
+	return func(callID string, terminal protocol.Terminal) func(asks bool) {
+		s.mu.Lock()
+		s.record(session, protocol.SessionEventTerminalWaiting{CallID: callID, TerminalID: terminal.ID, Title: terminal.Title})
+		s.mu.Unlock()
+		return func(asks bool) { s.asksInTerminal(turn, asks) }
+	}
+}
+
+// outputShowerOf is what a tool that shows output as it comes publishes to the session's page.
+func (s *Service) outputShowerOf(session *live) func(callID, text string) {
+	return func(callID, text string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.publish(protocol.ServerMessage{Value: protocol.ServerMessageToolOutput{CallID: callID, SessionID: session.meta.ID, Text: text}})
+	}
 }
 
 // afterEditOf is the command the session's project runs after each edit, as its settings say now; none for a

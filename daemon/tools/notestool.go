@@ -58,7 +58,7 @@ var notesTool = Define(Spec[notesInput]{
 		label := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
 		diff := diffDisplay(FileDiff(label, before, after))
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(after), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(after), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
 			return Outcome{Display: diff, OK: true, Output: addedOutput(label, len(input.Notes), after)}

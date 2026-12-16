@@ -51,7 +51,7 @@ var mockupTool = Define(Spec[mockupInput]{
 		label := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
 		diff := diffDisplay(FileDiff(label, before, input.HTML))
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(input.HTML), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(input.HTML), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
 			output := fmt.Sprintf("Drew the proposal %s (%s) at %s: the side panel shows it under Mockup.", input.Name, linesLabel(lineCount(input.HTML)), label)

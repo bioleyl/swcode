@@ -1,6 +1,28 @@
 import type { ShotName } from '../components/screen-shot.constants';
-import type { FeatureId } from '../pages/features/features-page.constants';
 import type { GuideSection } from '../pages/guide/guide-page.constants';
+
+/** Each feature's id: its address on the features page (`/features#plans`), and what a card of the home page opens. */
+export type FeatureId =
+  | 'tools'
+  | 'plans'
+  | 'subagents'
+  | 'chat'
+  | 'permissions'
+  | 'sandbox'
+  | 'trust'
+  | 'restore'
+  | 'review'
+  | 'worktrees'
+  | 'workflows'
+  | 'computers'
+  | 'skills'
+  | 'health'
+  | 'cache'
+  | 'phone'
+  | 'remote'
+  | 'schedules'
+  | 'search'
+  | 'games';
 
 /** A drawing a feature can show in place of a screenshot. */
 export type FeatureDiagram = 'computers';

@@ -129,11 +129,13 @@ func scanStateFor(t *testing.T, host *hosts.LocalHost, folder string) readState 
 		t.Fatal(err)
 	}
 	state := newScanState(read, "", Choices{})
-	sources := parseAll(context.Background(), host, read.files, read.order, Choices{})
+	sources := parseAll(context.Background(), host, fileParse{texts: read.files, names: read.order, choices: Choices{}})
 	for _, name := range read.order {
 		state.read(name, sources[name])
 	}
-	state.readTests(parseAll(context.Background(), host, read.testFiles, slices.Sorted(maps.Keys(read.testFiles)), Choices{}))
+	state.readTests(parseAll(context.Background(), host, fileParse{
+		texts: read.testFiles, names: slices.Sorted(maps.Keys(read.testFiles)), choices: Choices{},
+	}))
 	return readState{state: state, tests: read.tests}
 }
 

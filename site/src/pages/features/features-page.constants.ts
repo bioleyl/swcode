@@ -1,30 +1,5 @@
 import type { FeatureGroup, FeatureSection } from '../../types/features-page.types';
 
-/** Each feature's id: its address on the features page (`/features#plans`), and what a card of the home page opens. */
-export const FEATURE_IDS = [
-  'tools',
-  'plans',
-  'subagents',
-  'chat',
-  'permissions',
-  'sandbox',
-  'trust',
-  'restore',
-  'review',
-  'worktrees',
-  'workflows',
-  'computers',
-  'skills',
-  'health',
-  'cache',
-  'phone',
-  'remote',
-  'schedules',
-  'search',
-  'games',
-] as const;
-export type FeatureId = (typeof FEATURE_IDS)[number];
-
 /** The features, a section each, in the groups the page shows them in. */
 export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
   {

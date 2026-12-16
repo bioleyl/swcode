@@ -303,7 +303,7 @@ func New(settings config.Config, options Options) (*App, error) {
 			return permissions.Allowed{Outside: project.Allowed.Outside, Programs: project.Allowed.Programs, Servers: project.Allowed.Servers}
 		},
 		AllowInProject: func(path string, host protocol.HostRef, allowed permissions.Allowed) {
-			app.Projects.Allow(path, host, allowed.Programs, allowed.Outside, allowed.Servers)
+			app.Projects.Allow(path, host, protocol.ProjectAllowed{Programs: allowed.Programs, Outside: allowed.Outside, Servers: allowed.Servers})
 		},
 		Untrusted: func(path string, host protocol.HostRef) bool {
 			project, _ := app.Projects.Find(path, host)

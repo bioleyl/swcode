@@ -123,20 +123,28 @@ func changedSince(before, now hosts.FileInfo) bool {
 	return before.Kind != now.Kind || (before.Kind == hosts.KindFile && before.ModTimeMs != now.ModTimeMs)
 }
 
+// fileWrite is a file the agent writes as it checked it: what it holds, and the version it read.
+type fileWrite struct {
+	path    string
+	data    []byte
+	checked hosts.FileInfo
+	label   string
+}
+
 // saveFile writes a file the agent checked earlier, unless it changed in the meantime: a person may edit it while
 // the agent waits for approval. It returns the problem when it did not write.
-func saveFile(ctx context.Context, tc *Context, path string, data []byte, checked hosts.FileInfo, label string) string {
-	now, err := tc.Host.FileInfo(ctx, path)
+func saveFile(ctx context.Context, tc *Context, write fileWrite) string {
+	now, err := tc.Host.FileInfo(ctx, write.path)
 	if err != nil {
 		return err.Error()
 	}
-	if changedSince(checked, now) {
-		return label + " changed while the change waited for approval. Read it again."
+	if changedSince(write.checked, now) {
+		return write.label + " changed while the change waited for approval. Read it again."
 	}
-	if err := tc.Host.WriteFile(ctx, path, data); err != nil {
+	if err := tc.Host.WriteFile(ctx, write.path, write.data); err != nil {
 		return err.Error()
 	}
-	noteSeen(ctx, tc, path)
+	noteSeen(ctx, tc, write.path)
 	return ""
 }
 

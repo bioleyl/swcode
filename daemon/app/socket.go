@@ -318,7 +318,7 @@ func (h handlers) SetProjectSkill(message protocol.ClientMessageSetProjectSkill)
 }
 
 func (h handlers) AddProjectSchedule(message protocol.ClientMessageAddProjectSchedule) struct{} {
-	return h.problem(h.app.Projects.AddSchedule(message.ProjectID, message.Prompt, message.Every, message.At, message.Weekday))
+	return h.problem(h.app.Projects.AddSchedule(message))
 }
 
 func (h handlers) SetProjectScheduleOn(message protocol.ClientMessageSetProjectScheduleOn) struct{} {
@@ -597,29 +597,15 @@ func (a *App) socket(response http.ResponseWriter, request *http.Request) {
 	connection.SetReadLimit(maxMessage)
 	ctx, cancel := context.WithCancel(request.Context())
 	defer cancel()
-	// A phone's token let the request in, a moment ago: forgotten since, its socket would be one nobody ends. So a
-	// socket that is not the daemon's own token's is a known phone's, noted before the phone is looked up again.
-	if token := presentedToken(request); subtle.ConstantTimeCompare([]byte(token), []byte(a.Token)) != 1 {
-		device, paired := a.pairing.DeviceOf(token)
-		if !paired {
-			_ = connection.Close(websocket.StatusPolicyViolation, forgottenDevice)
-			return
-		}
-		defer a.deviceSockets.open(device, cancel)()
-		if !a.pairing.Knows(token) {
-			_ = connection.Close(websocket.StatusPolicyViolation, forgottenDevice)
-			return
-		}
+	admitted, cleanup := a.admitSocket(request, connection, cancel)
+	if !admitted {
+		return
 	}
+	defer cleanup()
 	box := &outbox{full: cancel, ready: make(chan struct{}, 1)}
 	socketID, leave := a.hub.join(box)
 	defer leave()
-	box.push(protocol.ServerMessage{Value: protocol.ServerMessageProjects{Projects: a.Projects.List()}})
-	box.push(protocol.ServerMessage{Value: protocol.ServerMessagePresets{Choices: a.Models.Choices()}})
-	box.push(protocol.ServerMessage{Value: protocol.ServerMessageSessions{Sessions: a.Sessions.List()}})
-	box.push(protocol.ServerMessage{Value: protocol.ServerMessageTerminals{Terminals: a.Terminals.List()}})
-	workflows, runs := a.Workflows.List()
-	box.push(protocol.ServerMessage{Value: protocol.ServerMessageWorkflows{Runs: runs, Workflows: workflows}})
+	a.greet(box)
 	go a.send(ctx, cancel, connection, box)
 	go keepAlive(ctx, cancel, connection)
 	watchers := newTerminalWatchers()
@@ -638,6 +624,38 @@ func (a *App) socket(response http.ResponseWriter, request *http.Request) {
 		}
 		protocol.MapClientMessage[struct{}](message, reply)
 	}
+}
+
+// admitSocket tells whether the socket may stay: the daemon's own token's, or a paired phone's. A phone's token let
+// the request in a moment ago, and it may have been forgotten since: such a socket would be one nobody ends, so a
+// socket that is not the daemon's own token's is a known phone's, noted before the phone is looked up again.
+func (a *App) admitSocket(request *http.Request, connection *websocket.Conn, cancel context.CancelFunc) (bool, func()) {
+	token := presentedToken(request)
+	if subtle.ConstantTimeCompare([]byte(token), []byte(a.Token)) == 1 {
+		return true, func() {}
+	}
+	device, paired := a.pairing.DeviceOf(token)
+	if !paired {
+		_ = connection.Close(websocket.StatusPolicyViolation, forgottenDevice)
+		return false, func() {}
+	}
+	cleanup := a.deviceSockets.open(device, cancel)
+	if !a.pairing.Knows(token) {
+		_ = connection.Close(websocket.StatusPolicyViolation, forgottenDevice)
+		cleanup()
+		return false, func() {}
+	}
+	return true, cleanup
+}
+
+// greet is what a new socket is sent before anything else: the lists its page shows.
+func (a *App) greet(box *outbox) {
+	box.push(protocol.ServerMessage{Value: protocol.ServerMessageProjects{Projects: a.Projects.List()}})
+	box.push(protocol.ServerMessage{Value: protocol.ServerMessagePresets{Choices: a.Models.Choices()}})
+	box.push(protocol.ServerMessage{Value: protocol.ServerMessageSessions{Sessions: a.Sessions.List()}})
+	box.push(protocol.ServerMessage{Value: protocol.ServerMessageTerminals{Terminals: a.Terminals.List()}})
+	workflows, runs := a.Workflows.List()
+	box.push(protocol.ServerMessage{Value: protocol.ServerMessageWorkflows{Runs: runs, Workflows: workflows}})
 }
 
 // write sends one message, given writeLimit to leave.

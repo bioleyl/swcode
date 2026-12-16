@@ -209,8 +209,8 @@ func merged(names, more []string) []string {
 }
 
 // Allow adds to what the sessions of a folder's project do without asking: nothing for a folder without a project.
-func (s *Service) Allow(folder string, host protocol.HostRef, programs, outside, servers []string) {
-	if len(programs)+len(outside)+len(servers) == 0 {
+func (s *Service) Allow(folder string, host protocol.HostRef, asked protocol.ProjectAllowed) {
+	if len(asked.Programs)+len(asked.Outside)+len(asked.Servers) == 0 {
 		return
 	}
 	s.mu.Lock()
@@ -226,7 +226,9 @@ func (s *Service) Allow(folder string, host protocol.HostRef, programs, outside,
 	if held := projects[index].Allowed; held != nil {
 		allowed = *held
 	}
-	allowed.Programs, allowed.Outside, allowed.Servers = merged(allowed.Programs, programs), merged(allowed.Outside, outside), merged(allowed.Servers, servers)
+	allowed.Programs = merged(allowed.Programs, asked.Programs)
+	allowed.Outside = merged(allowed.Outside, asked.Outside)
+	allowed.Servers = merged(allowed.Servers, asked.Servers)
 	projects[index].Allowed = &allowed
 	s.change(projects)
 }

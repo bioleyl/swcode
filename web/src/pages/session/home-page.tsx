@@ -135,6 +135,16 @@ export class HomePage extends ScElement {
 
   onConnect(): void {
     const composer = this._refs.composer;
+    this.wireComposer(composer);
+    this.wirePanel();
+    this.watchPanelWidth();
+    this.wireBuses();
+    this.renderProjects();
+    composer.focusText();
+  }
+
+  /** What the composer says, and what it changes of the session to start. */
+  private wireComposer(composer: ScComposer): void {
     composer.events.register('send', (draft) => this.start(draft));
     composer.events.register('mode', (mode) => this.pick({ mode }));
     composer.events.register('thinking', (thinking) => this.pick({ thinking }));
@@ -150,8 +160,10 @@ export class HomePage extends ScElement {
       this._chosen = value;
       this.renderChoices();
     });
-    this.wirePanel();
-    this.watchPanelWidth();
+  }
+
+  /** What the page redraws when the daemon, a project, a session, a preset or a workflow changes, and a refused send. */
+  private wireBuses(): void {
     this.onBus(daemonStatusBus, 'changed', () => this.renderProjects());
     this.onBus(projectListBus, 'changed', () => this.renderProjects());
     this.onBus(sessionListBus, 'changed', () => this.renderProjects());
@@ -174,8 +186,6 @@ export class HomePage extends ScElement {
         this._sent = undefined;
       }
     });
-    this.renderProjects();
-    composer.focusText();
   }
 
   /** Creates the session and starts it on the message; the app opens it once the daemon made it. */

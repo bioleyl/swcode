@@ -290,15 +290,20 @@ func (r *workflowRunner) startStep(state *workflowState, step protocol.WorkflowS
 	if problem := r.app.Sessions.Rename(session.ID, step.Name); problem != "" {
 		r.app.logger.Warn("the step's session could not be named", "problem", problem, "session", session.ID)
 	}
+	r.recordStep(state, step, session.ID)
+	state.run.Status = protocol.WorkflowRunStatusRunning
+	r.save(state)
+}
+
+// recordStep keeps a started step's session in the run, and where a report of it goes.
+func (r *workflowRunner) recordStep(state *workflowState, step protocol.WorkflowStep, sessionID string) {
 	index := len(state.run.Steps)
 	state.run.Steps = append(state.run.Steps, protocol.WorkflowRunStep{
-		Name: step.Name, SessionID: session.ID, StartedAt: protocol.Timestamp(r.app.options.Now()),
+		Name: step.Name, SessionID: sessionID, StartedAt: protocol.Timestamp(r.app.options.Now()),
 		Status: protocol.WorkflowStepStatusRunning, StepID: step.ID,
 	})
 	state.steps[index] = &workflowStepRun{}
-	r.steps[session.ID] = workflowStepRef{runID: state.run.ID, stepID: step.ID, index: index}
-	state.run.Status = protocol.WorkflowRunStatusRunning
-	r.save(state)
+	r.steps[sessionID] = workflowStepRef{runID: state.run.ID, stepID: step.ID, index: index}
 }
 
 func (r *workflowRunner) finish(state *workflowState, ref workflowStepRef, event protocol.SessionEventTurnFinished) {
@@ -513,8 +518,16 @@ func ended(status protocol.WorkflowRunStatus) bool {
 		status == protocol.WorkflowRunStatusStopped
 }
 
-// startWorkflowRun opens a run of a confirmed workflow: its run session, and the first step's session.
-func (a *App) startWorkflowRun(ctx context.Context, message protocol.ClientMessageCreateSession) (protocol.SessionSummary, string) {
+// workflowStart is a confirmed workflow a session may run, and the brief it starts from.
+type workflowStart struct {
+	project  protocol.Project
+	workflow protocol.Workflow
+	brief    string
+}
+
+// workflowStartOf finds the workflow a session asks to run, and checks it can: a confirmed one of the project, whose
+// graph is sound and whose brief is written.
+func (a *App) workflowStartOf(message protocol.ClientMessageCreateSession) (workflowStart, string) {
 	host := protocol.LocalHost()
 	if message.Host != nil {
 		host = *message.Host
@@ -525,51 +538,66 @@ func (a *App) startWorkflowRun(ctx context.Context, message protocol.ClientMessa
 	}
 	project, ok := a.Projects.Find(workspace, host)
 	if !ok {
-		return protocol.SessionSummary{}, "A workflow runs in one of this computer’s projects."
+		return workflowStart{}, "A workflow runs in one of this computer’s projects."
 	}
 	workflow, ok := a.Workflows.Workflow(message.WorkflowID)
 	if !ok {
-		return protocol.SessionSummary{}, "There is no such workflow."
+		return workflowStart{}, "There is no such workflow."
 	}
 	if workflow.Draft {
-		return protocol.SessionSummary{}, "This workflow is a draft: confirm it before a session uses it."
+		return workflowStart{}, "This workflow is a draft: confirm it before a session uses it."
 	}
 	if workflow.ProjectID != "" && workflow.ProjectID != project.ID {
-		return protocol.SessionSummary{}, "This workflow belongs to another project."
+		return workflowStart{}, "This workflow belongs to another project."
 	}
 	if problem := workflows.GraphProblem(workflow.Steps, workflow.Edges); problem != "" {
-		return protocol.SessionSummary{}, problem
+		return workflowStart{}, problem
 	}
 	brief := strings.TrimSpace(message.Prompt)
 	if brief == "" {
-		return protocol.SessionSummary{}, "A workflow starts from a brief: write what the team has to do."
+		return workflowStart{}, "A workflow starts from a brief: write what the team has to do."
 	}
-	if message.Mode == "" {
-		message.Mode = modeOf(project)
-	}
-	if message.Thinking == "" {
-		message.Thinking = thinkingOf(project)
-	}
+	return workflowStart{project: project, workflow: workflow, brief: brief}, ""
+}
+
+// workflowSettingsOf reads the settings a run starts with: what its session says, and its project's own otherwise.
+func workflowSettingsOf(message protocol.ClientMessageCreateSession, project protocol.Project) workflowSettings {
 	settings := workflowSettings{concise: message.Concise, mode: message.Mode, preset: message.Preset, thinking: message.Thinking}
+	if settings.mode == "" {
+		settings.mode = modeOf(project)
+	}
+	if settings.thinking == "" {
+		settings.thinking = thinkingOf(project)
+	}
 	if settings.preset == "" {
 		settings.preset = presetOf(project)
 	}
+	return settings
+}
+
+// startWorkflowRun opens a run of a confirmed workflow: its run session, and the first step's session.
+func (a *App) startWorkflowRun(ctx context.Context, message protocol.ClientMessageCreateSession) (protocol.SessionSummary, string) {
+	start, problem := a.workflowStartOf(message)
+	if problem != "" {
+		return protocol.SessionSummary{}, problem
+	}
+	settings := workflowSettingsOf(message, start.project)
 	runID := a.options.NewID()
 	runSession, refused := a.Sessions.Create(ctx, sessions.Request{
-		WorkflowRunID: runID, Workspace: project.Path, Host: &project.Host, Kind: protocol.SessionKindCode,
+		WorkflowRunID: runID, Workspace: start.project.Path, Host: &start.project.Host, Kind: protocol.SessionKindCode,
 		Concise: settings.concise, Mode: settings.mode, Preset: settings.preset, Thinking: settings.thinking,
 	})
 	if refused != "" {
 		return protocol.SessionSummary{}, refused
 	}
-	if problem := a.Sessions.Rename(runSession.ID, "Workflow · "+workflow.Name); problem != "" {
+	if problem := a.Sessions.Rename(runSession.ID, "Workflow · "+start.workflow.Name); problem != "" {
 		a.logger.Warn("the run's session could not be named", "problem", problem, "session", runSession.ID)
 	}
 	run := a.Workflows.NewRun(protocol.WorkflowRun{
-		Brief: brief, ID: runID, ProjectID: project.ID, SessionID: runSession.ID,
-		WorkflowID: workflow.ID, WorkflowName: workflow.Name,
+		Brief: start.brief, ID: runID, ProjectID: start.project.ID, SessionID: runSession.ID,
+		WorkflowID: start.workflow.ID, WorkflowName: start.workflow.Name,
 	})
-	a.workflowRuns.start(run, workflow, project, settings)
+	a.workflowRuns.start(run, start.workflow, start.project, settings)
 	return runSession, ""
 }
 
@@ -620,6 +648,53 @@ func stepRequest(state *workflowState, step protocol.WorkflowStep, handoff strin
 	}
 }
 
+// exitTarget names the step an output leads to, as the step's prompt shows it; empty when it leads nowhere.
+func exitTarget(workflow protocol.Workflow, stepID, portID string) string {
+	for _, edge := range workflow.Edges {
+		if edge.From != stepID || edge.Port != portID {
+			continue
+		}
+		if next, ok := stepByID(workflow, edge.To); ok {
+			return fmt.Sprintf(" → %s (%s)", next.Name, next.ID)
+		}
+	}
+	return ""
+}
+
+// outputsText is what a step with outputs is told of them: each one, when to take it, and where it leads.
+func outputsText(workflow protocol.Workflow, step protocol.WorkflowStep) string {
+	var text strings.Builder
+	text.WriteString("\n## Your outputs\nCall the `handoff` tool when you are done, with your report and `exit`, the output you take:\n")
+	for _, exit := range step.Exits {
+		fmt.Fprintf(&text, "- %s — %q: take it when %s.%s\n", exit.ID, exit.Label, exit.When, exitTarget(workflow, step.ID, exit.ID))
+	}
+	text.WriteString("\nChoose one of these outputs; the one that leads to End finishes the run.\n")
+	return text.String()
+}
+
+// nextText is what a step without outputs is told of where the workflow goes: the steps it leads to, or that it is
+// the last one.
+func nextText(workflow protocol.Workflow, step protocol.WorkflowStep) string {
+	outgoing := outgoingSteps(workflow, step.ID)
+	if len(outgoing) == 0 {
+		return "\n## Where to go next\nThis is the last step. Call the `handoff` tool when you are done, with your report and no `exit`.\n"
+	}
+	var text strings.Builder
+	text.WriteString("\n## Where to go next\nCall the `handoff` tool when you are done, with your report and no `exit`. The workflow goes on to:\n")
+	for _, next := range outgoing {
+		fmt.Fprintf(&text, "- %s (%s)\n", next.Name, next.ID)
+	}
+	return text.String()
+}
+
+// stepGoing is how a step is told to hand its work on: by one of its outputs, or by where it leads.
+func stepGoing(workflow protocol.Workflow, step protocol.WorkflowStep) string {
+	if len(step.Exits) > 0 {
+		return outputsText(workflow, step)
+	}
+	return nextText(workflow, step)
+}
+
 // stepPrompt is what a step's session starts on: its role, its task, the brief, where the previous step left its
 // report, and the steps it may go on to.
 func stepPrompt(workflow protocol.Workflow, step protocol.WorkflowStep, brief, handoff string) string {
@@ -633,31 +708,7 @@ func stepPrompt(workflow protocol.Workflow, step protocol.WorkflowStep, brief, h
 	if handoff != "" {
 		fmt.Fprintf(&text, "\n## The previous step’s handoff\nRead %s: it holds the report and what that step made.\n", handoff)
 	}
-	if len(step.Exits) > 0 {
-		text.WriteString("\n## Your outputs\nCall the `handoff` tool when you are done, with your report and `exit`, the output you take:\n")
-		for _, exit := range step.Exits {
-			target := ""
-			for _, edge := range workflow.Edges {
-				if edge.From == step.ID && edge.Port == exit.ID {
-					if next, ok := stepByID(workflow, edge.To); ok {
-						target = fmt.Sprintf(" → %s (%s)", next.Name, next.ID)
-					}
-				}
-			}
-			fmt.Fprintf(&text, "- %s — %q: take it when %s.%s\n", exit.ID, exit.Label, exit.When, target)
-		}
-		text.WriteString("\nChoose one of these outputs; the one that leads to End finishes the run.\n")
-	} else {
-		outgoing := outgoingSteps(workflow, step.ID)
-		if len(outgoing) == 0 {
-			text.WriteString("\n## Where to go next\nThis is the last step. Call the `handoff` tool when you are done, with your report and no `exit`.\n")
-		} else {
-			text.WriteString("\n## Where to go next\nCall the `handoff` tool when you are done, with your report and no `exit`. The workflow goes on to:\n")
-			for _, next := range outgoing {
-				fmt.Fprintf(&text, "- %s (%s)\n", next.Name, next.ID)
-			}
-		}
-	}
+	text.WriteString(stepGoing(workflow, step))
 	text.WriteString("\nWork in the project’s folder. Your report is what the next step reads.\n")
 	return text.String()
 }

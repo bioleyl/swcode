@@ -12,7 +12,9 @@ import (
 func (a *App) serverTools() []tools.Tool {
 	found := []tools.Tool{}
 	for _, each := range a.servers.Tools() {
-		found = append(found, tools.ServerTool(each.Server, each.Tool.Name, each.Tool.Description, each.Tool.InputSchema, a.callServer))
+		found = append(found, tools.ServerTool(each.Server, tools.ServerToolSpec{
+			Name: each.Tool.Name, Description: each.Tool.Description, Schema: each.Tool.InputSchema, Call: a.callServer,
+		}))
 	}
 	return found
 }

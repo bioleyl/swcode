@@ -2,6 +2,7 @@
 import type {
   Cursor,
   FindKind,
+  FindQuery,
   KeyResult,
   LastFind,
   Motion,
@@ -184,21 +185,18 @@ const columnsOf = (line: string, char: string): readonly number[] => {
  * Where f, F, t or T lands: on (f, F) or next to (t, T) the `nth` occurrence of the character, after the cursor
  * (f, t) or before it (F, T). Repeated with ; (`again`), t and T look past the character they stand next to.
  */
-const findColumn = (
-  line: string,
-  col: number,
-  kind: FindKind,
-  char: string,
-  nth: number,
-  again: boolean
-): number | undefined => {
-  const till = kind === 't' || kind === 'T';
-  const skip = till && again ? 1 : 0;
-  const ahead = kind === 'f' || kind === 't';
-  const columns = columnsOf(line, char);
+const findColumn = (line: string, col: number, query: FindQuery): number | undefined => {
+  const till = query.last.kind === 't' || query.last.kind === 'T';
+  const skip = till && query.again ? 1 : 0;
+  const ahead = query.last.kind === 'f' || query.last.kind === 't';
+  const columns = columnsOf(line, query.last.char);
   const first = columns.findIndex((index) => index > col + skip);
   const last = columns.findLastIndex((index) => index < col - skip);
-  const found = ahead ? (first === -1 ? undefined : columns[first + nth - 1]) : columns[last - nth + 1];
+  const found = ahead
+    ? first === -1
+      ? undefined
+      : columns[first + query.nth - 1]
+    : columns[last - query.nth + 1];
   if (found === undefined) {
     return undefined;
   }
@@ -282,7 +280,7 @@ const PLAIN_MOVES: PlainMoves = {
 };
 
 const find = (lines: readonly string[], cursor: Cursor, last: LastFind, times: number, again: boolean): Cursor => {
-  const col = findColumn(lineAt(lines, cursor.row), cursor.col, last.kind, last.char, times, again);
+  const col = findColumn(lineAt(lines, cursor.row), cursor.col, { again, last, nth: times });
   return col === undefined ? cursor : at({ col, row: cursor.row });
 };
 

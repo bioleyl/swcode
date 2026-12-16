@@ -149,11 +149,11 @@ var writeTool = Define(Spec[writeInput]{
 			verb = "Wrote"
 		}
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(input.Content), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(input.Content), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
 			written := fmt.Sprintf("%s %s (%s).", verb, label, linesLabel(lineCount(input.Content)))
-			output := written + afterEdit(ctx, tc, path, []byte(input.Content)) + architectureNote(ctx, tc, path, before, input.Content)
+			output := written + afterEdit(ctx, tc, path, []byte(input.Content)) + architectureNote(ctx, tc, fileChange{path: path, before: before, after: input.Content})
 			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},
@@ -211,10 +211,10 @@ var editTool = Define(Spec[editInput]{
 		label := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
 		diff := diffDisplay(FileDiff(label, before, edit.Text))
 		return Ready(func(ctx context.Context) Outcome {
-			if problem := saveFile(ctx, tc, path, []byte(edit.Text), info, label); problem != "" {
+			if problem := saveFile(ctx, tc, fileWrite{path: path, data: []byte(edit.Text), checked: info, label: label}); problem != "" {
 				return Failure(problem, "")
 			}
-			output := editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text)) + architectureNote(ctx, tc, path, before, edit.Text)
+			output := editedOutput(label, edit) + afterEdit(ctx, tc, path, []byte(edit.Text)) + architectureNote(ctx, tc, fileChange{path: path, before: before, after: edit.Text})
 			return Outcome{Display: diff, OK: true, Output: output}
 		}, diff)
 	},

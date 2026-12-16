@@ -98,33 +98,42 @@ func checkReference(ctx context.Context, tc *Context, input string) (reference, 
 	return reference{contentType: contentType, path: path}, ""
 }
 
-func drawPicture(ctx context.Context, tc *Context, input imageInput, path string, references []reference, existed bool) Outcome {
+// pictureDraw is a picture to draw and where it goes: the prompt and size, its references, and whether it replaces one.
+type pictureDraw struct {
+	prompt     string
+	size       string
+	path       string
+	references []reference
+	existed    bool
+}
+
+func drawPicture(ctx context.Context, tc *Context, draw pictureDraw) Outcome {
 	pictures := []images.Reference{}
-	for _, each := range references {
+	for _, each := range draw.references {
 		data, err := tc.Host.ReadFile(ctx, each.path)
 		if err != nil {
 			return Failure(err.Error(), "failed")
 		}
 		pictures = append(pictures, images.Reference{Data: data, Name: tc.Host.Paths().Base(each.path), Type: each.contentType})
 	}
-	size := input.Size
+	size := draw.size
 	if size == "" {
 		size = defaultPictureSize
 	}
-	picture := tc.Images.Draw(ctx, images.DrawRequest{Prompt: input.Prompt, References: pictures, Size: size})
+	picture := tc.Images.Draw(ctx, images.DrawRequest{Prompt: draw.prompt, References: pictures, Size: size})
 	if !picture.OK {
 		return Failure(picture.Problem, "failed")
 	}
-	if err := tc.Host.WriteFile(ctx, path, picture.PNG); err != nil {
+	if err := tc.Host.WriteFile(ctx, draw.path, picture.PNG); err != nil {
 		return Failure(err.Error(), "failed")
 	}
 	address, err := tc.Images.Keep(picture.PNG)
 	if err != nil {
 		return Failure(err.Error(), "failed")
 	}
-	label := WorkspacePath(tc.Host.Paths(), tc.Workspace, path)
+	label := WorkspacePath(tc.Host.Paths(), tc.Workspace, draw.path)
 	verb := "Created"
-	if existed {
+	if draw.existed {
 		verb = "Replaced"
 	}
 	return Outcome{
@@ -236,7 +245,7 @@ var imageTool = Define(Spec[imageInput]{
 			references = append(references, checked)
 		}
 		return Ready(func(ctx context.Context) Outcome {
-			return drawPicture(ctx, tc, input, path, references, info.Kind == hosts.KindFile)
+			return drawPicture(ctx, tc, pictureDraw{prompt: input.Prompt, size: input.Size, path: path, references: references, existed: info.Kind == hosts.KindFile})
 		}, nil)
 	},
 	Description: "Makes a picture (an illustration, an icon, a mock-up, a photo) with the picture server and saves it as a PNG in the workspace. With references, it changes pictures of the workspace or draws from them instead. Takes about a minute. The user sees the picture; you do not.",

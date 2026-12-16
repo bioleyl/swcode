@@ -9,7 +9,7 @@ import (
 
 func TestThePromptSaysOfSubagentsWhatThePresetAllows(t *testing.T) {
 	prompt := func(limit *protocol.SubagentLimit) string {
-		return SystemPrompt("/w", "/s", "linux", Servers{}, limit)
+		return SystemPrompt(Place{Workspace: "/w", Scratch: "/s", Platform: "linux"}, Servers{}, limit)
 	}
 	if !strings.Contains(prompt(nil), subagentLine) || strings.Contains(prompt(nil), "work at once:") {
 		t.Fatal("no limit")

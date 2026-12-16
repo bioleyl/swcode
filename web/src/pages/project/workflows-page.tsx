@@ -253,6 +253,16 @@ export class WorkflowsPage extends ScElement {
   }
 
   onConnect(): void {
+    this.wireBuses();
+    this.wireEditor();
+    if (!this._editorShown) {
+      this.renderList();
+    }
+    this.renderAll();
+  }
+
+  /** What the page redraws when a workflow, a preset or the daemon changes. */
+  private wireBuses(): void {
     this.onBus(workflowsBus, 'changed', () => this.renderAll());
     this.onBus(presetsBus, 'changed', () => this.fillPresets());
     this.onBus(daemonBus, 'message', (message) => {
@@ -260,6 +270,10 @@ export class WorkflowsPage extends ScElement {
         this.say(message.message, 'danger');
       }
     });
+  }
+
+  /** What the graph, the editor's fields and its buttons do. */
+  private wireEditor(): void {
     const flow = this._refs.flow;
     flow.events.register('change', (graph: FlowGraph) => this.graphChanged(graph));
     flow.events.register('select', (stepId: string) => this.selectStep(stepId));
@@ -291,10 +305,6 @@ export class WorkflowsPage extends ScElement {
     this._refs.project.events.register('change', () => {
       this._dirty = true;
     });
-    if (!this._editorShown) {
-      this.renderList();
-    }
-    this.renderAll();
   }
 
   private openRoute(): void {

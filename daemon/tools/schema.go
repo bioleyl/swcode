@@ -107,6 +107,19 @@ func field(buffer *bytes.Buffer, key string, value any) {
 func (s Schema) MarshalJSON() ([]byte, error) {
 	buffer := bytes.NewBufferString("{")
 	field(buffer, "type", s.Type)
+	s.valueFields(buffer)
+	if s.Type == TypeObject {
+		s.objectFields(buffer)
+	}
+	if s.Description != "" {
+		field(buffer, "description", s.Description)
+	}
+	buffer.WriteByte('}')
+	return buffer.Bytes(), nil
+}
+
+// valueFields writes what the schema says of a value, in the order the model reads it.
+func (s Schema) valueFields(buffer *bytes.Buffer) {
 	if len(s.Enum) > 0 {
 		field(buffer, "enum", s.Enum)
 	}
@@ -137,14 +150,6 @@ func (s Schema) MarshalJSON() ([]byte, error) {
 	if s.MaxItems > 0 {
 		field(buffer, "maxItems", s.MaxItems)
 	}
-	if s.Type == TypeObject {
-		s.objectFields(buffer)
-	}
-	if s.Description != "" {
-		field(buffer, "description", s.Description)
-	}
-	buffer.WriteByte('}')
-	return buffer.Bytes(), nil
 }
 
 func (s Schema) objectFields(buffer *bytes.Buffer) {

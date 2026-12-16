@@ -109,6 +109,14 @@ type fileRead struct {
 	ok bool
 }
 
+// treeSource is one file as its grammar read it: the tree, its grammar and text, and the language's name.
+type treeSource struct {
+	root     *gotreesitter.Node
+	lang     *gotreesitter.Language
+	source   []byte
+	language string
+}
+
 // readTree is what a file holds, read by the grammar of its language.
 func readTree(name, text string, choices Choices) fileRead {
 	tree, lang, ok := parseSource(name, text)
@@ -116,21 +124,20 @@ func readTree(name, text string, choices Choices) fileRead {
 		return fileRead{}
 	}
 	defer tree.Release()
-	source := []byte(text)
-	root := tree.RootNode()
-	language := lang.Name
-	imports := treeImports(root, lang, source, language)
-	functions := functionsIn(root, lang, source, choices)
+	file := treeSource{root: tree.RootNode(), lang: lang, source: []byte(text), language: lang.Name}
+	imports := treeImports(file.root, file.lang, file.source, file.language)
+	functions := functionsIn(file.root, file.lang, file.source, choices)
 	return fileRead{
-		imports: imports, loaded: loadedImports(root, lang, source, language, imports),
-		entry: treeEntry(root, lang, source, language, functions), functions: functions, ok: true,
+		imports: imports, loaded: loadedImports(file, imports),
+		entry: treeEntry(file, functions), functions: functions, ok: true,
 	}
 }
 
 // loadedImports are the imports a file runs as it loads. A script's import of types only, and its dynamic `import()`
 // or `import.meta.glob`, load nothing then: a circle through them is no circle at load. Every other language loads
 // what it imports.
-func loadedImports(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte, language string, imports []string) map[string]bool {
+func loadedImports(file treeSource, imports []string) map[string]bool {
+	root, lang, source, language := file.root, file.lang, file.source, file.language
 	loaded := map[string]bool{}
 	if !scriptLanguages[language] {
 		for _, spec := range imports {
@@ -191,15 +198,15 @@ func nodeText(node *gotreesitter.Node, source []byte) string {
 
 // treeEntry tells whether a file is a way into the project: Go's main package, a Python script that runs itself, or
 // a file that declares a function main.
-func treeEntry(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte, language string, functions []functionRead) bool {
-	if language == "go" && hasMainPackage(root, lang, source) {
+func treeEntry(file treeSource, functions []functionRead) bool {
+	if file.language == "go" && hasMainPackage(file.root, file.lang, file.source) {
 		return true
 	}
-	if language == "python" && runsItself(root, lang, source) {
+	if file.language == "python" && runsItself(file.root, file.lang, file.source) {
 		return true
 	}
 	for _, function := range functions {
-		if function.Name == "main" && mainFunctionLanguages[language] {
+		if function.Name == "main" && mainFunctionLanguages[file.language] {
 			return true
 		}
 	}
@@ -436,45 +443,61 @@ func declaratorName(node *gotreesitter.Node, lang *gotreesitter.Language, source
 // parameterCount is how many parameters a function names: each child of its parameter list, and every name a single
 // declaration of a Go-like grammar holds (as in `a, b int`).
 func parameterCount(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte) int {
-	params := node.ChildByFieldName("parameters", lang)
-	if params == nil {
-		// An arrow function with one parameter writes it without a list, in a field of its own.
-		params = node.ChildByFieldName("parameter", lang)
-	}
-	if params == nil {
-		params = parameterList(node, lang)
-	}
+	params := parameterNode(node, lang)
 	if params == nil {
 		return 0
 	}
 	count := 0
 	for index := 0; index < params.NamedChildCount(); index++ {
-		declaration := params.NamedChild(index)
-		names := 0
-		for child := 0; child < declaration.ChildCount(); child++ {
-			if declaration.FieldNameForChild(child, lang) == "name" {
-				names++
-			}
-		}
-		if names > 1 {
-			count += names
-			continue
-		}
-		count++
+		count += parameterNames(params.NamedChild(index), lang)
 	}
 	// An arrow function may write its one parameter without a list around it.
 	if count == 0 && !parameterListNodeType(params.Type(lang)) {
 		count = 1
 	}
-	// A method of Python takes the object it is called on as its first parameter, which its caller does not pass.
-	if lang.Name == "python" && count > 0 {
-		if first := params.NamedChild(0); first != nil {
-			if name := first.Text(source); name == "self" || name == "cls" {
-				count--
-			}
+	return count - implicitParameter(params, lang, source)
+}
+
+// parameterNode is the node that holds a function's parameters: its list, or the one parameter an arrow function
+// writes without a list around it.
+func parameterNode(node *gotreesitter.Node, lang *gotreesitter.Language) *gotreesitter.Node {
+	if params := node.ChildByFieldName("parameters", lang); params != nil {
+		return params
+	}
+	if params := node.ChildByFieldName("parameter", lang); params != nil {
+		return params
+	}
+	return parameterList(node, lang)
+}
+
+// parameterNames are how many parameters one declaration holds: its names, or the one it declares.
+func parameterNames(declaration *gotreesitter.Node, lang *gotreesitter.Language) int {
+	names := 0
+	for child := 0; child < declaration.ChildCount(); child++ {
+		if declaration.FieldNameForChild(child, lang) == "name" {
+			names++
 		}
 	}
-	return count
+	if names > 1 {
+		return names
+	}
+	return 1
+}
+
+// implicitParameter is the parameter a method of Python takes without its caller passing it.
+func implicitParameter(params *gotreesitter.Node, lang *gotreesitter.Language, source []byte) int {
+	if lang.Name != "python" || params.NamedChildCount() == 0 {
+		return 0
+	}
+	first := params.NamedChild(0)
+	if first == nil {
+		return 0
+	}
+	name := first.Text(source)
+	if name == "self" || name == "cls" {
+		return 1
+	}
+	return 0
 }
 
 // parameterList is the child of a function that holds its parameters, for a grammar that gives the field no name.

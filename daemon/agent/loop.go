@@ -76,10 +76,17 @@ func finished(callID string, outcome tools.Outcome) protocol.SessionEventToolFin
 	}
 }
 
+// refusal is why a call cannot run, as the model reads it: the call's summary, the problem, and the tool it named.
+type refusal struct {
+	summary string
+	problem string
+	tool    protocol.ToolName
+}
+
 // recordRefusal records a call that cannot run: the model reads why, and the turn goes on so it can correct itself.
-func recordRefusal(host TurnHost, call protocol.ToolCall, summary, problem string, tool protocol.ToolName) {
-	host.Record(protocol.SessionEventToolCall{CallID: call.ID, Summary: summary, Tool: tool})
-	host.Record(finished(call.ID, tools.Outcome{Meta: "refused", Output: problem}))
+func recordRefusal(host TurnHost, call protocol.ToolCall, refused refusal) {
+	host.Record(protocol.SessionEventToolCall{CallID: call.ID, Summary: refused.summary, Tool: refused.tool})
+	host.Record(finished(call.ID, tools.Outcome{Meta: "refused", Output: refused.problem}))
 }
 
 // runOutcome runs a prepared call; a tool that breaks fails its call, never the turn. The break is kept in the log
@@ -113,19 +120,19 @@ func execute(ctx context.Context, callID string, call tools.PreparedCall, host T
 func prepareCall(ctx context.Context, call protocol.ToolCall, host TurnHost, setup Setup) (tools.PreparedCall, bool) {
 	tool, found := setup.Tools.Find(call.Name)
 	if !found {
-		recordRefusal(host, call, call.Name, "There is no tool named "+call.Name+".", "")
+		recordRefusal(host, call, refusal{summary: call.Name, problem: "There is no tool named " + call.Name + "."})
 		return tools.PreparedCall{}, false
 	}
 	input, problem := parseArguments(call.Arguments)
 	if problem != "" {
-		recordRefusal(host, call, clip(call.Arguments, rawSummaryLength), problem, tool.Name)
+		recordRefusal(host, call, refusal{summary: clip(call.Arguments, rawSummaryLength), problem: problem, tool: tool.Name})
 		return tools.PreparedCall{}, false
 	}
 	context := *host.ToolContext()
 	context.CallID = call.ID
 	prepared := tool.Prepare(ctx, input, &context)
 	if !prepared.OK {
-		recordRefusal(host, call, prepared.Summary, prepared.Problem, tool.Name)
+		recordRefusal(host, call, refusal{summary: prepared.Summary, problem: prepared.Problem, tool: tool.Name})
 		return tools.PreparedCall{}, false
 	}
 	host.Record(protocol.SessionEventToolCall{CallID: call.ID, Summary: prepared.Call.Summary, Tool: tool.Name})

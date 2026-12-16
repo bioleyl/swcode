@@ -48,21 +48,27 @@ func Scan(ctx context.Context, host hosts.Host, options ScanOptions) (Facts, err
 	for name := range manifestEntries(ctx, host, read.manifests, read.files) {
 		state.packaged[name] = true
 	}
-	sources := parseAll(ctx, host, read.files, read.order, options.Choices)
+	sources := parseAll(ctx, host, fileParse{texts: read.files, names: read.order, choices: options.Choices})
 	for _, name := range read.order {
 		state.read(name, sources[name])
 	}
-	state.readTests(parseAll(ctx, host, read.testFiles, slices.Sorted(maps.Keys(read.testFiles)), options.Choices))
+	state.readTests(parseAll(ctx, host, fileParse{
+		texts: read.testFiles, names: slices.Sorted(maps.Keys(read.testFiles)), choices: options.Choices,
+	}))
 	state.markTestFiles()
 	support := state.removeTestSupport()
-	state.facts.Folders = foldersOf(state.uses, state.holds, state.files, state.lines, read.tests, state.entries)
+	state.facts.Folders = foldersOf(folderFacts{
+		uses: state.uses, holds: state.holds, files: state.files, lines: state.lines, tests: read.tests, entries: state.entries,
+	})
 	state.facts.Functions = functionsToKeep(state.functions)
 	state.facts.Files = filesOf(state.fileSeen, state.filePoints, support)
 	state.facts.Clones = cloneGroups(state.clones)
 	state.facts.FileCircles = fileCircles(state.ownGraph(state.fileUses, support), state.ownGraph(state.loadUses, support))
 	if options.Folder == options.Workspace {
 		graph := fileGraph(state.facts.Imports, state.facts.Files)
-		state.facts.Together, state.facts.Files, state.facts.Commits = historyOf(ctx, host, options.Workspace, state.facts.Files, graph, options.Choices)
+		state.facts.Together, state.facts.Files, state.facts.Commits = historyOf(ctx, historyScan{
+			host: host, workspace: options.Workspace, files: state.facts.Files, graph: graph, choices: options.Choices,
+		})
 	}
 	state.markUntested(state.facts.Files, read.tests)
 	state.facts.Files = filesWorthKeeping(state.facts.Files)
@@ -210,16 +216,24 @@ type parsedFile struct {
 	missing bool
 }
 
+// fileParse is what a scan parses in one go: the files' texts by name, the names in the listing's order, and the
+// analyses the project reads.
+type fileParse struct {
+	texts   map[string]string
+	names   []string
+	choices Choices
+}
+
 // parseAll reads the files in one go where the host can (a WSL or SSH host, where each read was a round trip), and
 // parses them on every core: the grammars are most of a scan's time, and reading 2,300 files one by one over WSL
 // took 21 s. The results are applied in the listing's order afterwards, so a scan stays the same from run to run.
-func parseAll(ctx context.Context, host hosts.Host, files map[string]string, names []string, choices Choices) map[string]parsedFile {
-	paths := make([]string, len(names))
-	for index, name := range names {
-		paths[index] = files[name]
+func parseAll(ctx context.Context, host hosts.Host, parse fileParse) map[string]parsedFile {
+	paths := make([]string, len(parse.names))
+	for index, name := range parse.names {
+		paths[index] = parse.texts[name]
 	}
 	texts := hosts.ReadFiles(ctx, host, paths, maxFileBytes)
-	parsed := make([]parsedFile, len(names))
+	parsed := make([]parsedFile, len(parse.names))
 	next := make(chan int)
 	var workers sync.WaitGroup
 	for range max(1, runtime.GOMAXPROCS(0)) {
@@ -230,17 +244,17 @@ func parseAll(ctx context.Context, host hosts.Host, files map[string]string, nam
 					parsed[index] = parsedFile{missing: true}
 					continue
 				}
-				parsed[index] = parsedFile{text: string(text), read: readTree(names[index], string(text), choices)}
+				parsed[index] = parsedFile{text: string(text), read: readTree(parse.names[index], string(text), parse.choices)}
 			}
 		})
 	}
-	for index := range names {
+	for index := range parse.names {
 		next <- index
 	}
 	close(next)
 	workers.Wait()
-	byName := make(map[string]parsedFile, len(names))
-	for index, name := range names {
+	byName := make(map[string]parsedFile, len(parse.names))
+	for index, name := range parse.names {
 		byName[name] = parsed[index]
 	}
 	return byName
@@ -278,7 +292,7 @@ func (s *scanState) read(name string, file parsedFile) {
 	s.entries[own] = s.entries[own] || entry || isEntryFile(name) || s.packaged[name]
 	s.addFunctions(name, declared)
 	s.addClones(name, declared)
-	s.addUses(name, own, imports, text, found.loaded)
+	s.addUses(sourceUses{name: name, own: own, imports: imports, text: text, loaded: found.loaded})
 	s.addLoads(name, own, found.loaded)
 }
 
@@ -470,27 +484,37 @@ func (s *scanState) addClones(name string, declared []functionRead) {
 	}
 }
 
-func (s *scanState) addUses(name, own string, imports []string, text string, loaded map[string]bool) {
-	for _, spec := range imports {
+// sourceUses is what a source file uses: its name and folder, the imports it names and its text, and which of those
+// imports it loads as it loads.
+type sourceUses struct {
+	name    string
+	own     string
+	imports []string
+	text    string
+	loaded  map[string]bool
+}
+
+func (s *scanState) addUses(uses sourceUses) {
+	for _, spec := range uses.imports {
 		// The files of one folder reach into each other without making an edge of the folders, so the files are
 		// read before what a folder reaches into is known.
-		file := resolveFile(own, spec, s.prefix, s.scanned)
-		if file != "" && file != name {
-			s.fileUses[name] = append(s.fileUses[name], file)
+		file := resolveFile(uses.own, spec, s.prefix, s.scanned)
+		if file != "" && file != uses.name {
+			s.fileUses[uses.name] = append(s.fileUses[uses.name], file)
 		}
-		target := resolve(own, spec, s.prefix, s.scanned)
-		if (file != "" && file != name) || (target != "" && target != own) {
-			found := importOf(name, file, target, lineOf(text, spec))
-			found.Loaded = loaded[spec]
+		target := resolve(uses.own, spec, s.prefix, s.scanned)
+		if (file != "" && file != uses.name) || (target != "" && target != uses.own) {
+			found := importOf(uses.name, file, target, lineOf(uses.text, spec))
+			found.Loaded = uses.loaded[spec]
 			s.facts.Imports = append(s.facts.Imports, found)
 		}
-		if target == "" || target == own {
+		if target == "" || target == uses.own {
 			continue
 		}
-		if s.uses[own] == nil {
-			s.uses[own] = map[string]bool{}
+		if s.uses[uses.own] == nil {
+			s.uses[uses.own] = map[string]bool{}
 		}
-		s.uses[own][target] = true
+		s.uses[uses.own][target] = true
 	}
 }
 
@@ -540,17 +564,28 @@ func functionsToKeep(functions []Function) []Function {
 	return functions
 }
 
+// folderFacts is what a scan knows of each folder: what it reaches, whether it holds source files, and how many files,
+// lines and tests it has.
+type folderFacts struct {
+	uses    map[string]map[string]bool
+	holds   map[string]bool
+	files   map[string]int
+	lines   map[string]int
+	tests   map[string]int
+	entries map[string]bool
+}
+
 // foldersOf is the folders that hold source files and the edges between them: an edge to a folder with no source file
 // of its own is not one of the project's parts, and is left out.
-func foldersOf(uses map[string]map[string]bool, holds map[string]bool, files, lines, tests map[string]int, entries map[string]bool) []Folder {
-	folders := make([]Folder, 0, len(holds))
-	for name := range holds {
+func foldersOf(facts folderFacts) []Folder {
+	folders := make([]Folder, 0, len(facts.holds))
+	for name := range facts.holds {
 		folders = append(folders, Folder{
 			Path:  name,
-			Files: files[name],
-			Lines: lines[name],
-			Tests: tests[name],
-			Entry: entries[name],
+			Files: facts.files[name],
+			Lines: facts.lines[name],
+			Tests: facts.tests[name],
+			Entry: facts.entries[name],
 		})
 	}
 	slices.SortFunc(folders, func(a, b Folder) int { return strings.Compare(a.Path, b.Path) })
@@ -560,7 +595,7 @@ func foldersOf(uses map[string]map[string]bool, holds map[string]bool, files, li
 	}
 	for index, folder := range folders {
 		reached := []string{}
-		for target := range uses[folder.Path] {
+		for target := range facts.uses[folder.Path] {
 			if _, kept := place[target]; kept {
 				reached = append(reached, target)
 			}

@@ -17,16 +17,26 @@ const historyTimeout = 20 * time.Second
 // command keeps, so the history is read a chunk at a time.
 const historyChunk = 25
 
+// historyScan is a project whose history is read: where it is, the source files it read, what each reaches, and the
+// analyses the project reads.
+type historyScan struct {
+	host      hosts.Host
+	workspace string
+	files     []File
+	graph     map[string][]string
+	choices   Choices
+}
+
 // historyOf is what the project's git history says: the source files that keep changing in the same commit, and each
 // source file with how often it changed and by how many people. graph is what each source file reaches, so a pair says
 // how its files are joined. A project that is no git repository, or one whose history cannot be read, gives none of it.
-func historyOf(ctx context.Context, host hosts.Host, workspace string, files []File, graph map[string][]string, choices Choices) ([]Pair, []File, []Commit) {
+func historyOf(ctx context.Context, scan historyScan) ([]Pair, []File, []Commit) {
 	known := map[string]bool{}
-	for _, file := range files {
+	for _, file := range scan.files {
 		known[file.Path] = true
 	}
-	read := readHistory(ctx, host, workspace, known)
-	return read.pairs(choices, graph), withHistory(files, read.files), read.commits
+	read := readHistory(ctx, scan.host, scan.workspace, known)
+	return read.pairs(scan.choices, scan.graph), withHistory(scan.files, read.files), read.commits
 }
 
 // historyRead is what the git history gave: how often each pair of source files changed together, how many commits

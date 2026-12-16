@@ -33,24 +33,33 @@ func serverFunction(server, tool string) string {
 	return name[:min(len(name), maxFunctionName)]
 }
 
+// ServerToolSpec is one tool of an MCP server, as the server describes it: its name, its description, the shape of
+// its input, and how to call it.
+type ServerToolSpec struct {
+	Name        string
+	Description string
+	Schema      map[string]any
+	Call        ServerCall
+}
+
 // ServerTool is a tool of an MCP server as an agent has it: named for the model after its server, described and
 // shaped as the server says, and asked about like a command, since what it does is the server's own.
-func ServerTool(server, name, description string, schema map[string]any, call ServerCall) Tool {
+func ServerTool(server string, spec ServerToolSpec) Tool {
 	return Tool{
-		Description: clipped(description, maxServerToolText) + " (A tool of the MCP server " + server + ".)",
-		Function:    serverFunction(server, name),
+		Description: clipped(spec.Description, maxServerToolText) + " (A tool of the MCP server " + server + ".)",
+		Function:    serverFunction(server, spec.Name),
 		Name:        protocol.ToolNameMcp,
-		Parameters:  schema,
+		Parameters:  spec.Schema,
 		Prepare: func(_ context.Context, raw any, _ *Context) Preparation {
 			arguments, isObject := raw.(map[string]any)
-			summary := server + " · " + name + " " + rawSummary(raw)
+			summary := server + " · " + spec.Name + " " + rawSummary(raw)
 			if !isObject {
 				return Preparation{Problem: notAnObject, Summary: summary}
 			}
 			shown, _ := json.MarshalIndent(arguments, "", "  ")
 			return Preparation{OK: true, Summary: summary, Call: PreparedCall{
 				Preview: Text(string(shown)),
-				Run:     func(ctx context.Context) Outcome { return serverOutcome(ctx, server, name, arguments, call) },
+				Run:     func(ctx context.Context) Outcome { return serverOutcome(ctx, server, spec, arguments) },
 				Subject: permissions.Subject{Access: permissions.AccessServer, Server: server},
 				Summary: summary,
 			}}
@@ -59,8 +68,8 @@ func ServerTool(server, name, description string, schema map[string]any, call Se
 }
 
 // serverOutcome is how a call to a server's tool went, as the model reads it.
-func serverOutcome(ctx context.Context, server, name string, arguments map[string]any, call ServerCall) Outcome {
-	text, failed, err := call(ctx, server, name, arguments)
+func serverOutcome(ctx context.Context, server string, spec ServerToolSpec, arguments map[string]any) Outcome {
+	text, failed, err := spec.Call(ctx, server, spec.Name, arguments)
 	if err != nil {
 		return Failure("The MCP server "+server+" did not take the call: "+err.Error(), "failed")
 	}

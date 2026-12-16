@@ -44,6 +44,13 @@ export interface LastFind {
   char: string;
 }
 
+/** A find a motion asks of its line: the last find, how many occurrences it counts, and whether ; repeats it. */
+export interface FindQuery {
+  last: LastFind;
+  nth: number;
+  again: boolean;
+}
+
 /** What has been typed toward a motion: a count, and a key waiting for the next one (f's character, g's g). */
 export interface PendingKeys {
   count: string;
